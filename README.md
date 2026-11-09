@@ -424,7 +424,9 @@ and the auto-memory index `MEMORY.md`, plus the files they `@import`
 `~/` or absolute), followed up to 4 hops, the depth the
 [Claude Code memory docs](https://code.claude.com/docs/en/memory) give.
 Only the loaded part of `MEMORY.md` counts: the first 200 lines or 25KB,
-whichever comes first, per the same docs; the rest is reported as not
+whichever comes first, per the same docs; block-level HTML comments in
+`CLAUDE.md` / `CLAUDE.local.md` are not counted, as the docs say they are
+stripped before injection; the rest is reported as not
 loaded. A rules file whose frontmatter (first 20 lines) has `paths:` loads on
 demand: it is listed separately and left out of the total. Duplicates ignore a
 leading list marker, spacing and case, include repeats within one file (also

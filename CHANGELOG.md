@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: the `diff` message for binary or mode-only changes lost its closing
+  `)`.
+- `diet`: block-level HTML comments in `CLAUDE.md` / `CLAUDE.local.md` are not
+  counted (the Claude Code memory docs say they are stripped before injection;
+  comments inside code fences are kept). Lines inside code fences still count
+  toward the total but are no longer reported as duplicates.
 - Without `--root`, the project is `$CLAUDE_PROJECT_DIR` (if set), else the git
   top level of the current directory, else the current directory; so hooks and
   commands work from a subdirectory. A warning on stderr says when that

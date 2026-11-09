@@ -379,7 +379,7 @@ def cmd_diff(args) -> int:
     if not changed:
         # nothing to show as lines is not the same as nothing changed
         sys.stdout.write("(no line changes - binary files or file modes "
-                         "only\n" if out.strip() else "(no changes)\n")
+                         "only)\n" if out.strip() else "(no changes)\n")
         return 0
     total = sum(len(lines) for _, lines in changed)
     out_lines, room = [], DIFF_LINE_LIMIT

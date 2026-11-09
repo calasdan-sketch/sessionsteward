@@ -145,6 +145,32 @@ def _loaded_part(text: str) -> str:
     return kept
 
 
+def _strip_block_comments(text: str) -> str:
+    """Drop block-level HTML comments (a line starting with `<!--`, one or
+    many lines), outside code fences. An unclosed comment is kept."""
+    out, in_fence, lines, i = [], False, text.splitlines(keepends=True), 0
+    while i < len(lines):
+        ln = lines[i]
+        if _FENCE.match(ln):
+            in_fence = not in_fence
+        elif not in_fence and ln.lstrip().startswith("<!--"):
+            j = i
+            first = ln.lstrip()[4:]
+            while "-->" not in (first if j == i else lines[j]):
+                j += 1
+                if j == len(lines):
+                    break
+            if j < len(lines):
+                rest = (first if j == i else lines[j]).split("-->", 1)[1]
+                if rest.strip():
+                    out.append(rest)
+                i = j + 1
+                continue
+        out.append(ln)
+        i += 1
+    return "".join(out)
+
+
 def analyze(project_root: str, top_dupes: int = 10) -> dict:
     n_files, context, imported = collect(project_root)
     per_file, on_demand = [], []
@@ -161,11 +187,23 @@ def analyze(project_root: str, top_dupes: int = 10) -> dict:
         if os.path.basename(fp) == "MEMORY.md":
             text = _loaded_part(text)
             entry["not_loaded_lines"] = entry["lines"] - len(text.splitlines())
+        # Claude Code docs (code.claude.com/docs/en/memory): "Block-level HTML
+        # comments (`<!-- maintainer notes -->`) in CLAUDE.md files are
+        # stripped before the content is injected into Claude's context."
+        # "Comments inside code blocks are preserved."
+        if os.path.basename(fp).startswith("CLAUDE"):
+            text = _strip_block_comments(text)
         entry["chars"] = len(text)
         if fp in imported:
             entry["imported_by"] = _name(imported[fp], project_root)
         per_file.append(entry)
+        in_fence = False
         for ln in text.splitlines():
+            if _FENCE.match(ln):
+                in_fence = not in_fence
+                continue
+            if in_fence:  # loaded, but not a duplicate instruction
+                continue
             key = " ".join(_BULLET.sub("", ln.strip()).split()).lower()
             # no letter or digit: a table rule, a dash line, a banner
             if len(key) >= MIN_LINE_LEN and re.search(r"[^\W_]", key):

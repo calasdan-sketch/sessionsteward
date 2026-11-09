@@ -529,7 +529,7 @@ class TestSteward(unittest.TestCase):
         sessstart = payload["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertEqual(precompact, core_mod.HOOK_PRECOMPACT_CMD)
         self.assertIn("session start", sessstart)
-        self.assertIn("~/.claude/settings.json", out)
+        self.assertIn("settings.json", out)
 
     def test_install_hooks_write_merges(self):
         settings_path = os.path.join(self._tmp, "settings.json")

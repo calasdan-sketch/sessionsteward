@@ -65,9 +65,10 @@ sessionsteward log                         # list snapshots (this project only, 
 sessionsteward diff                        # what changed (e.g. what compaction dropped)
 sessionsteward undo                        # step back one snapshot (--steps N for more)
 sessionsteward restore <sha>               # restore a specific snapshot
+sessionsteward gc                          # pack the snapshots repo (history is kept)
 sessionsteward diet                        # what's eating the context window
 sessionsteward install-hooks               # print Claude Code hooks JSON
-sessionsteward install-hooks --write       # merge it into ~/.claude/settings.json
+sessionsteward install-hooks --write       # merge it into settings.json (~/.claude, or CLAUDE_CONFIG_DIR)
 ```
 
 Watched by default: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `AGENTS.md`
@@ -75,7 +76,11 @@ Watched by default: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `AGENTS.md`
 Code's auto-memory directory for the project,
 `~/.claude/projects/<project>/memory/` (`MEMORY.md` + topic files), when it
 exists — `<project>` is Claude Code's name for the repository (the path
-with non-alphanumerics turned into `-`; `CLAUDE_CONFIG_DIR` is honoured).
+with non-alphanumerics turned into `-`). `CLAUDE_CONFIG_DIR`, when set, is
+honoured for exactly three things: that memory directory, the user-level
+`CLAUDE.md` (the entry is still listed as `~/.claude/CLAUDE.md`) and the
+`settings.json` that `install-hooks --write` merges into. Unset, all three
+live in `~/.claude`.
 If yours is not picked up, add it explicitly:
 `sessionsteward watch --add ~/.claude/projects/<project>/memory`.
 `watch --add` adds to that list — it never replaces it; `watch --remove`
@@ -343,8 +348,9 @@ sessionsteward install-hooks --write   # merge into ~/.claude/settings.json
 
 This wires **PreCompact** → `sessionsteward precompact` (snapshot before
 compaction — run `sessionsteward diff` afterwards to see exactly what the
-compaction dropped) and **SessionStart** → `sessionsteward snap -m "session
-start"`. Point the steward at the same files your agent's memory hook
+compaction dropped) and **SessionStart** → `sessionsteward snap --quiet -m
+"session start"` (the first version wrote them without `--quiet`; those still
+work, and `install-hooks --write` rewrites them). Point the steward at the same files your agent's memory hook
 writes (`watch --add`) and those get the same protection.
 
 The hooks call the Python that ran `install-hooks` by absolute path
@@ -372,8 +378,12 @@ indentation, and writes through a symlinked `settings.json` instead of
 replacing the link.
 
 Note that what a SessionStart or PreCompact hook prints on stdout is
-added to Claude's context. sessionsteward keeps it to one line
-(`snapshot a3f9c21`) plus any guard warnings, and reports the problems it
+added to Claude's context. That is why the hooks pass `--quiet` (also
+accepted by `snap` and `precompact`): the success line (`snapshot a3f9c21`)
+is left out, so a normal run adds nothing to the context, while shrink-guard
+warnings and errors still print. Without `--quiet` the output is one line plus
+any guard warnings. Messages are ASCII-only (a piped Windows console would
+garble anything else). sessionsteward reports the problems it
 knows about as a single `error: …` line on stderr instead of a traceback:
 exit code 2 for git (missing, unusable, a stale `index.lock`), a corrupt
 config or manifest, or a busy lock; exit code 1 when the operating system
@@ -388,21 +398,42 @@ sessionsteward, input nobody foresaw - is also one line, `error: unexpected
 # Context diet
 
 Files loaded into context: 3, total ~12,400 chars (~3,100 tokens)
-(2 other watched file(s) — settings, commands, hooks — are not loaded into context and are not counted)
+(2 other watched file(s) - settings, commands, hooks - are not loaded into context and are not counted)
 
 ## Biggest files
 | file | chars | lines |
 ...
-## Duplicated content (4 lines in 2+ files)
-- _Be helpful and concise in all responses_ …
-  - `/proj/CLAUDE.md`
-  - `/proj/.claude/rules/style.md`
+## Duplicated content (4 lines repeated)
+1,240 duplicate chars (~310 tokens) recoverable
+- _Be helpful and concise in all responses_ (saves 41 chars)
+  - `CLAUDE.md`
+  - `.claude/rules/style.md`
 ```
 
 Counted: what Claude Code loads at session start — `CLAUDE.md`,
 `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/**/*.md`, `~/.claude/CLAUDE.md`
-and the auto-memory index `MEMORY.md`. Settings, commands/skills, hooks,
+and the auto-memory index `MEMORY.md`, plus the files they `@import`
+(`@path`, outside code blocks and code spans; relative to the importing file,
+`~/` or absolute), followed up to 4 hops, the depth the
+[Claude Code memory docs](https://code.claude.com/docs/en/memory) give.
+Only the loaded part of `MEMORY.md` counts: the first 200 lines or 25KB,
+whichever comes first, per the same docs; the rest is reported as not
+loaded. A rules file whose frontmatter (first 20 lines) has `paths:` loads on
+demand: it is listed separately and left out of the total. Duplicates ignore a
+leading list marker, spacing and case, include repeats within one file, and
+show the chars (~tokens) recoverable. `snap` and `init` print a `note:` for
+an `@imported` file that is not watched (`watch --add` it so `undo` covers it;
+`--quiet` suppresses the note). File names are shown as `log` shows them.
+Settings, commands/skills, hooks,
 transcripts and logs are watched for undo but never counted.
+
+## Snapshots repo size
+
+`gc.auto` is off (a detached gc would outlive the lock), so sessionsteward
+packs the repo itself: after a snapshot, when more than 500 loose objects
+have piled up, it runs `git repack -d -q` in the foreground, inside the lock.
+`sessionsteward gc` runs `git gc --prune=now -q` on demand. History is never
+dropped by either.
 
 ## Tests
 

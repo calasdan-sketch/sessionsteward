@@ -866,6 +866,23 @@ class TestEntrySpellingEmulated(EntrySpelling, Base):
         return CaseInsensitiveLookups(self._tmp)
 
 
+def _folds_composition() -> bool:
+    """Can a lookup find a file listed decomposed under its composed name,
+    with the emulation (or, on macOS, for real)? On Windows the emulation
+    cannot: NTFS creates and lists the names as given."""
+    d = tempfile.mkdtemp(dir=tempfile.gettempdir())
+    try:
+        write(os.path.join(d, DECOMPOSED), "x")
+        with CaseInsensitiveLookups(d):
+            return os.path.exists(os.path.join(d, COMPOSED))
+    finally:
+        _isolate._rmtree(d)
+
+
+@unittest.skipUnless(_folds_composition(),
+                     "needs a lookup that finds a decomposed name under "
+                     "its composed spelling (macOS, or the emulation off "
+                     "Windows): NTFS does no Unicode normalisation")
 class TestEntryComposition(Base):
     """The same wedge with a name spelled composed in the watch list and
     decomposed on disk (macOS lists names decomposed and finds either). Only

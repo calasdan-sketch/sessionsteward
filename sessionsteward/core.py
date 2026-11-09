@@ -64,8 +64,12 @@ AUTO_MEMORY = "~/.claude/projects/<project>/memory"
 
 # ~/.claude/CLAUDE.md is Claude Code's user-level memory; CLAUDE.local.md
 # is the per-project private memory file.
+USER_CLAUDE_MD = "~/.claude/CLAUDE.md"   # lives in CLAUDE_CONFIG_DIR if set
 DEFAULT_WATCH = ["CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md",
-                 "~/.claude/CLAUDE.md", AUTO_MEMORY]
+                 USER_CLAUDE_MD, AUTO_MEMORY]
+
+# Loose objects in the snapshots repo above which a snapshot repacks it.
+REPACK_LOOSE = 500
 
 # Names skipped when walking watched directories (snap + watch daemon).
 # Transcripts and logs balloon the snapshots repo; they are never
@@ -374,7 +378,7 @@ def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProc
         return subprocess.run([*GIT, *where, *args], capture_output=True,
                               timeout=60, env=_git_env(), **kw)
     except FileNotFoundError:
-        raise GitError("git not found — sessionsteward needs git on PATH "
+        raise GitError("git not found - sessionsteward needs git on PATH "
                        "(https://git-scm.com/downloads)") from None
     except subprocess.TimeoutExpired:
         raise GitError(f"git {' '.join(args)} did not finish within 60s") \
@@ -594,6 +598,8 @@ def _expand_watch_entry(rel: str, project_root: str) -> str | None:
     location (the auto-memory dir of a project without one)."""
     if rel == AUTO_MEMORY:
         return auto_memory_dir(project_root)
+    if rel == USER_CLAUDE_MD:
+        return os.path.join(_claude_config_dir(), "CLAUDE.md")
     if rel[:1] == "~" and (len(rel) == 1 or rel[1] in "/\\"):
         # `~\x.md` (Windows spelling) must expand like `~/x.md` everywhere
         return os.path.expanduser("~" + rel[1:].replace("\\", os.sep))
@@ -1297,7 +1303,26 @@ def _snap(project_root: str, message: str, too_big: list | None = None) -> str:
         if prev == tree:
             return newest[0]["sha"]
     _git(REPO_DIR, "commit", "-q", "-m", message)
+    _maybe_repack()
     return _git(REPO_DIR, "rev-parse", "HEAD").strip()
+
+
+def _maybe_repack() -> None:
+    """gc.auto is off (a detached gc would outlive the lock), so loose
+    objects would pile up for ever: past REPACK_LOOSE, pack them here, in
+    the foreground. History is kept."""
+    for line in _git(REPO_DIR, "count-objects", "-v").splitlines():
+        key, _, value = line.partition(":")
+        if key == "count" and value.strip().isdigit()                 and int(value) > REPACK_LOOSE:
+            _git(REPO_DIR, "repack", "-d", "-q")
+            return
+
+
+def gc() -> None:
+    """`git gc --prune=now` on the snapshots repo, under the lock. History
+    is never dropped."""
+    with locked():
+        _git(REPO_DIR, "gc", "--prune=now", "-q")
 
 
 def _manifests_at(shas: list[str], strict: bool = False) -> dict[str, dict]:
@@ -1533,7 +1558,7 @@ def check_restore(sha: str, project_root: str | None = None) -> dict:
                                 f"{sha}^{{commit}}"))
         if p.returncode == 0:
             raise NothingToRestoreError(
-                f"nothing to restore — no snapshots yet "
+                f"nothing to restore - no snapshots yet "
                 f"(snapshot {sha[:7]} has no file manifest)")
         raise NothingToRestoreError(f"no such snapshot: {sha[:7]}")
     if project_root is not None:
@@ -2061,9 +2086,9 @@ def guard_lines(sha: str, prev_sha: str, hint: str | None = "undo") -> list[str]
     the previous version, None for a purely historical entry.
     """
     if hint == "undo":
-        tail = " — `sessionsteward undo` to recover"
+        tail = " - `sessionsteward undo` to recover"
     elif hint == "restore":
-        tail = f" — `sessionsteward restore {prev_sha[:7]}` has the previous version"
+        tail = f" - `sessionsteward restore {prev_sha[:7]}` has the previous version"
     else:
         tail = ""
     lines = []
@@ -2113,11 +2138,15 @@ def _self_cmd() -> str:
     return f"{exe} -m sessionsteward"
 
 
-HOOK_PRECOMPACT_CMD = f"{_self_cmd()} precompact"
-HOOK_SESSIONSTART_CMD = f'{_self_cmd()} snap -m "session start"'
-# The arguments each event's hook has when sessionsteward wrote it.
-_HOOK_ARGS = {"PreCompact": ["precompact"],
-              "SessionStart": ["snap", "-m", "session start"]}
+# --quiet: a hook's stdout is added to Claude's context, so the success line
+# is left out (guard warnings and errors still print).
+HOOK_PRECOMPACT_CMD = f"{_self_cmd()} precompact --quiet"
+HOOK_SESSIONSTART_CMD = f'{_self_cmd()} snap --quiet -m "session start"'
+# The arguments each event's hook has when sessionsteward wrote it (the
+# first form is what versions before --quiet wrote; still recognised).
+_HOOK_ARGS = {"PreCompact": [["precompact"], ["precompact", "--quiet"]],
+              "SessionStart": [["snap", "-m", "session start"],
+                               ["snap", "--quiet", "-m", "session start"]]}
 
 
 def _is_ours(event: str, cmd) -> bool:
@@ -2134,11 +2163,11 @@ def _is_ours(event: str, cmd) -> bool:
         words = shlex.split(cmd)
     except ValueError:
         return False
-    args = _HOOK_ARGS[event]
-    return (words == ["sessionsteward", *args]
-            or (len(words) == len(args) + 3
-                and words[1:3] == ["-m", "sessionsteward"]
-                and words[3:] == args))
+    return any(words == ["sessionsteward", *args]
+               or (len(words) == len(args) + 3
+                   and words[1:3] == ["-m", "sessionsteward"]
+                   and words[3:] == args)
+               for args in _HOOK_ARGS[event])
 
 
 def build_hooks_json() -> dict:

@@ -38,7 +38,13 @@ from . import __version__
 from . import core as core_mod
 from . import diet as diet_mod
 
-CLAUDE_SETTINGS = os.path.expanduser("~/.claude/settings.json")
+CLAUDE_SETTINGS = None   # tests override; None = computed per call
+
+
+def _settings_path() -> str:
+    """Claude Code's settings.json, honouring CLAUDE_CONFIG_DIR."""
+    return CLAUDE_SETTINGS or os.path.join(core_mod._claude_config_dir(),
+                                           "settings.json")
 
 # `watch --interval`, in seconds: a daemon that polls more often than this
 # only burns CPU walking the watched files, and one that sleeps for more than
@@ -177,6 +183,18 @@ def _warn_unwatchable(root: str) -> None:
               f"`sessionsteward watch --remove {drop}` drops the entry")
 
 
+def _note_unwatched_imports(root: str) -> None:
+    """One line per @imported file that no watch entry covers: `undo`
+    cannot bring back what is not snapshotted."""
+    try:
+        names = diet_mod.unwatched_imports(root)
+    except (OSError, core_mod.StewardError):
+        return
+    for name in names:
+        print(f"note: {name} is @imported but not watched; run: "
+              f"sessionsteward watch --add {core_mod.shell_word(name)}")
+
+
 def cmd_init(args) -> int:
     repo = core_mod.init_repo()
     print(f"snapshots repo: {repo}")
@@ -189,6 +207,7 @@ def cmd_init(args) -> int:
         sha, too_big = core_mod.snap_report(args.root, "initial snapshot")
         print(f"snapshot {sha[:7]} (initial)")
         _warn_too_big(too_big, args.root)
+        _note_unwatched_imports(args.root)
     else:
         print(f"nothing to snapshot yet: no watched file exists in "
               f"{os.path.abspath(args.root)}")
@@ -217,16 +236,27 @@ def _guard(root: str, sha: str) -> None:
 def cmd_snap(args) -> int:
     sha, too_big = core_mod.snap_report(args.root,
                                         args.message or "manual snapshot")
-    print(f"snapshot {sha[:7]}")
+    if not args.quiet:
+        print(f"snapshot {sha[:7]}")
     _warn_too_big(too_big, args.root)
     _guard(args.root, sha)
+    if not args.quiet:
+        _note_unwatched_imports(args.root)
+    return 0
+
+
+def cmd_gc(args) -> int:
+    core_mod.gc()
+    print("snapshots repo packed")
     return 0
 
 
 def cmd_precompact(args) -> int:
     sha, too_big = core_mod.snap_report(args.root, "pre-compaction snapshot")
-    print(f"pre-compaction snapshot {sha[:7]} — "
-          f"`sessionsteward diff {sha[:7]}` after, to see what was dropped")
+    if not args.quiet:
+        print(f"pre-compaction snapshot {sha[:7]} - "
+              f"`sessionsteward diff {sha[:7]}` after, to see what was "
+              f"dropped")
     _warn_too_big(too_big, args.root)
     _guard(args.root, sha)
     return 0
@@ -234,11 +264,11 @@ def cmd_precompact(args) -> int:
 
 def cmd_log(args) -> int:
     if not core_mod.repo_ready():
-        print("no snapshots yet — run `sessionsteward init` first")
+        print("no snapshots yet - run `sessionsteward init` first")
         return 0
     snaps = core_mod.log(args.limit + 1, project_root=args.root)
     if not snaps:
-        print(f"no snapshots yet for {os.path.abspath(args.root)} — "
+        print(f"no snapshots yet for {os.path.abspath(args.root)} - "
               f"`sessionsteward snap` takes one")
         return 0
     # The "undo to recover" hint is only true while the live files ARE
@@ -292,7 +322,7 @@ def cmd_diff(args) -> int:
     # repo is shared, and HEAD may be another project's snapshot.
     sha2 = args.sha2 or snaps[0]["sha"]
     if not sha1:
-        print("only one snapshot — nothing to diff")
+        print("only one snapshot - nothing to diff")
         return 0
     out = core_mod.diff(sha1, sha2)
     kept = _changed_lines(out)
@@ -326,7 +356,7 @@ def cmd_undo(args) -> int:
         return 2
     snaps = core_mod.log(50, project_root=args.root)
     if not snaps:
-        print("nothing to restore — no snapshots yet")
+        print("nothing to restore - no snapshots yet")
         return 1
     # Where are we? The live files match the NEWEST snapshot only until
     # the first undo; after that they match an older one, and stepping
@@ -339,10 +369,10 @@ def cmd_undo(args) -> int:
         snaps = core_mod.log(50, project_root=args.root)
         pos = 0
     if len(snaps) < 2:
-        print("only one snapshot — nothing to undo to")
+        print("only one snapshot - nothing to undo to")
         return 0
     if pos == len(snaps) - 1:
-        print(f"already at the oldest snapshot ({snaps[pos]['sha'][:7]}) — "
+        print(f"already at the oldest snapshot ({snaps[pos]['sha'][:7]}) - "
               f"nothing to undo to; `sessionsteward restore <sha>` goes forward")
         return 0
     steps = max(1, args.steps)
@@ -391,14 +421,15 @@ def cmd_diet(args) -> int:
 def cmd_install_hooks(args) -> int:
     wiring = (f"Wiring: PreCompact -> `{core_mod.HOOK_PRECOMPACT_CMD}`, "
               f"SessionStart -> `{core_mod.HOOK_SESSIONSTART_CMD}`.")
+    settings = _settings_path()
     if args.write:
         try:
-            path = core_mod.write_hooks_file(CLAUDE_SETTINGS)
+            path = core_mod.write_hooks_file(settings)
         except core_mod.SettingsError as e:
             # Never guess at a file we could not read: say so, leave it
             # alone, and print what to add by hand.
             print(f"error: {e}", file=sys.stderr)
-            print(f'Add this to the "hooks" section of {CLAUDE_SETTINGS} '
+            print(f'Add this to the "hooks" section of {settings} '
                   f"by hand, or fix the file and re-run with --write:")
             print(json.dumps(core_mod.build_hooks_json(), indent=2))
             print(wiring)
@@ -411,7 +442,7 @@ def cmd_install_hooks(args) -> int:
     print(json.dumps(payload, indent=2))
     print()
     print("Copy the JSON above into the \"hooks\" section of "
-          "~/.claude/settings.json, or re-run with --write to merge it "
+          f"{settings}, or re-run with --write to merge it "
           "automatically (existing settings are preserved).")
     print(wiring)
     return 0
@@ -419,7 +450,7 @@ def cmd_install_hooks(args) -> int:
 
 def cmd_watch(args) -> int:
     core_mod.init_repo()
-    print(f"watching for changes (every {args.interval}s, Ctrl-C to stop)…")
+    print(f"watching for changes (every {args.interval}s, Ctrl-C to stop)...")
     mtimes = core_mod.file_mtimes(core_mod.watched_paths(args.root))
     last_problem = None
     try:
@@ -494,7 +525,12 @@ def build_parser() -> argparse.ArgumentParser:
                          f"to {MAX_INTERVAL:g} (default 5).")
     sn = sub.add_parser("snap", help="Snapshot now.")
     sn.add_argument("-m", "--message", default=None)
-    sub.add_parser("precompact", help="Snapshot before compaction.")
+    sn.add_argument("--quiet", action="store_true",
+                    help="No success line (warnings and errors still print).")
+    pc = sub.add_parser("precompact", help="Snapshot before compaction.")
+    pc.add_argument("--quiet", action="store_true",
+                    help="No success line (warnings and errors still print).")
+    sub.add_parser("gc", help="Pack the snapshots repo (history is kept).")
     lg = sub.add_parser("log", help="List snapshots.")
     lg.add_argument("--limit", type=int, default=20)
     df = sub.add_parser("diff", help="Diff two snapshots (default: the "
@@ -511,7 +547,8 @@ def build_parser() -> argparse.ArgumentParser:
     ih = sub.add_parser("install-hooks",
                         help="Print (or --write) Claude Code hooks JSON.")
     ih.add_argument("--write", action="store_true",
-                    help="Merge the hooks into ~/.claude/settings.json.")
+                    help="Merge the hooks into settings.json (in CLAUDE_CONFIG_DIR "
+                         "if set, else ~/.claude).")
     return p
 
 
@@ -534,7 +571,7 @@ def main(argv=None) -> int:
     cmds = {
         "init": cmd_init, "watch": cmd_watch, "snap": cmd_snap,
         "precompact": cmd_precompact, "log": cmd_log, "diff": cmd_diff,
-        "undo": cmd_undo, "restore": cmd_restore, "diet": cmd_diet,
+        "undo": cmd_undo, "restore": cmd_restore, "diet": cmd_diet, "gc": cmd_gc,
         "install-hooks": cmd_install_hooks,
     }
     if args.cmd == "watch" and (args.add or args.remove):

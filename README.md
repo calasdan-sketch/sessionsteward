@@ -63,8 +63,8 @@ sessionsteward watch [--interval SECONDS]  # daemon: auto-snapshot on change (po
 
 sessionsteward log                         # list snapshots (this project only, local time)
 sessionsteward diff                        # what changed (e.g. what compaction dropped)
-sessionsteward undo                        # step back one snapshot (--steps N for more)
-sessionsteward restore <sha>               # restore a specific snapshot
+sessionsteward undo [path...]              # step back one snapshot (--steps N for more); with paths, only those entries
+sessionsteward restore <sha> [path...]     # restore a specific snapshot (or only those entries)
 sessionsteward gc                          # pack the snapshots repo (history is kept)
 sessionsteward diet                        # what's eating the context window
 sessionsteward install-hooks               # print Claude Code hooks JSON
@@ -109,8 +109,9 @@ b81d0e4  2026-10-16 09:12  auto: files changed
 ```
 
 `diff` prints every added (`+`) and removed (`-`) line between two snapshots
-across all watched files, file headers left out, at most 200 lines (it says
-how many more there are); when the only differences have no lines to show
+across all watched files, each file's lines under a `## name  (+a/-b)` header
+(names as `log` shows them), at most 200 changed lines (it says how many more
+there are); when the only differences have no lines to show
 (a binary file, or just a file mode) it says `no line changes` instead of
 `(no changes)`.
 
@@ -171,8 +172,10 @@ is *not* carried over - it stays in the trash copy the restore names
 (`moved .claude -> ~/.sessionsteward/trash/...`). A change that only toggles
 a file's executable bit or narrows its permissions is recorded by `snap`, but
 `undo` does not revert it.
-`log`/`diff`/`undo`/`restore` are scoped to the current project (`--root`,
-default: cwd): snapshots record their project root (one repo is shared by
+`log`/`diff`/`undo`/`restore` are scoped to the current project (`--root`; without it
+`$CLAUDE_PROJECT_DIR` if set, else the git top level of the current
+directory, else the current directory, with a warning on stderr when that has
+no `CLAUDE.md`, `AGENTS.md` or `.claude`): snapshots record their project root (one repo is shared by
 all your projects and the whole history is scanned, so another project's
 snapshots never hide yours), and a `restore` of a snapshot from another
 project is refused rather than clobbering your files.
@@ -327,8 +330,10 @@ project-relative path (`__home/…` for files elsewhere under your home
 directory, `__abs/<drive>/…` for anything else), so a mirror can never
 land outside the repo. On Windows that puts a few extra path components
 under `%USERPROFILE%`: a very deeply nested project can hit the 260-char
-`MAX_PATH` limit unless long paths are enabled (`git config --global
-core.longpaths true` plus Windows' `LongPathsEnabled`). Restoring a folder
+`MAX_PATH` limit unless Windows' `LongPathsEnabled` is on (git itself is run
+with `core.longpaths=true`; a `\\?\` prefix on a watched path is stripped). An
+entry that still cannot be copied is reported by name with its path length
+and the other entries are snapshotted. Restoring a folder
 unpacks the copy next to it first, which adds about 20 characters to the
 longest path inside it.
 
@@ -343,14 +348,16 @@ paths (`"watch": "NOTES.md"` is refused, not read letter by letter).
 
 ```bash
 sessionsteward install-hooks            # print the hooks JSON + where it goes
-sessionsteward install-hooks --write   # merge into ~/.claude/settings.json
+sessionsteward install-hooks --write   # merge into settings.json (~/.claude, or CLAUDE_CONFIG_DIR)
 ```
 
-This wires **PreCompact** → `sessionsteward precompact` (snapshot before
+This wires **PreCompact** → `sessionsteward precompact --quiet` (snapshot before
 compaction — run `sessionsteward diff` afterwards to see exactly what the
 compaction dropped) and **SessionStart** → `sessionsteward snap --quiet -m
 "session start"` (the first version wrote them without `--quiet`; those still
-work, and `install-hooks --write` rewrites them). Point the steward at the same files your agent's memory hook
+work, and `install-hooks --write` rewrites them). Recognised as its own:
+`precompact --quiet`, `snap --quiet -m "session start"` and the older
+`precompact` and `snap -m "session start"`. Point the steward at the same files your agent's memory hook
 writes (`watch --add`) and those get the same protection.
 
 The hooks call the Python that ran `install-hooks` by absolute path
@@ -403,11 +410,11 @@ Files loaded into context: 3, total ~12,400 chars (~3,100 tokens)
 ## Biggest files
 | file | chars | lines |
 ...
-## Duplicated content (4 lines repeated)
-1,240 duplicate chars (~310 tokens) recoverable
-- _Be helpful and concise in all responses_ (saves 41 chars)
+## Duplicated content (1 lines repeated)
+56 duplicate chars (~14 tokens) recoverable
+- _Always run the full test suite before you claim success._ (saves 56 chars)
+  - `.claude/rules/a.md`
   - `CLAUDE.md`
-  - `.claude/rules/style.md`
 ```
 
 Counted: what Claude Code loads at session start — `CLAUDE.md`,
@@ -420,8 +427,11 @@ Only the loaded part of `MEMORY.md` counts: the first 200 lines or 25KB,
 whichever comes first, per the same docs; the rest is reported as not
 loaded. A rules file whose frontmatter (first 20 lines) has `paths:` loads on
 demand: it is listed separately and left out of the total. Duplicates ignore a
-leading list marker, spacing and case, include repeats within one file, and
-show the chars (~tokens) recoverable. `snap` and `init` print a `note:` for
+leading list marker, spacing and case, include repeats within one file (also
+inside code fences, which load into context too), need at least 20 characters
+after that, skip lines with no letter or digit (table rules, dash lines,
+`<!-- ==== -->` banners), and show the chars (~tokens) recoverable, counted on
+the normalised text. `snap` and `init` print a `note:` for
 an `@imported` file that is not watched (`watch --add` it so `undo` covers it;
 `--quiet` suppresses the note). File names are shown as `log` shows them.
 Settings, commands/skills, hooks,

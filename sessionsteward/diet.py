@@ -18,7 +18,7 @@ from collections import Counter
 
 from . import core as core_mod
 
-MIN_LINE_LEN = 40  # ignore short lines when hunting duplicates
+MIN_LINE_LEN = 20  # ignore short (normalized) lines when hunting duplicates
 
 # Files loaded into context at session start (per the Claude Code memory
 # docs). Skills/commands and memory topic files load on demand only.
@@ -167,9 +167,11 @@ def analyze(project_root: str, top_dupes: int = 10) -> dict:
         per_file.append(entry)
         for ln in text.splitlines():
             key = " ".join(_BULLET.sub("", ln.strip()).split()).lower()
-            if len(key) >= MIN_LINE_LEN:
+            # no letter or digit: a table rule, a dash line, a banner
+            if len(key) >= MIN_LINE_LEN and re.search(r"[^\W_]", key):
                 d = dupe_lines.setdefault(
-                    key, {"line": ln.strip(), "by_file": Counter()})
+                    key, {"line": _BULLET.sub("", ln.strip()),
+                          "key": key, "by_file": Counter()})
                 d["by_file"][name] += 1
     dupes = []
     for d in dupe_lines.values():
@@ -180,7 +182,7 @@ def analyze(project_root: str, top_dupes: int = 10) -> dict:
                           "files": sorted(d["by_file"]),
                           "by_file": dict(d["by_file"]),
                           "count": copies,
-                          "saved": (copies - 1) * len(d["line"])})
+                          "saved": (copies - 1) * len(d["key"])})
     dupes.sort(key=lambda d: (-d["saved"], d["line"]))
     per_file.sort(key=lambda f: -f["chars"])
     return {"files": per_file, "total_chars": sum(f["chars"] for f in per_file),

@@ -113,6 +113,7 @@ MAX_FILE_MB = 10.0
 # overrides them on its own command line; your config files are not touched.
 _GIT_CONFIG = (
     ("core.autocrlf", "false"),
+    ("core.longpaths", "true"),
     ("core.quotePath", "false"),
     ("core.fsmonitor", "false"),
     ("core.hooksPath", "/dev/null"),   # git's own spelling of "no such dir"
@@ -223,6 +224,17 @@ def _regular_size(path: str) -> int | None:
     except OSError:
         return None
     return st.st_size if stat.S_ISREG(st.st_mode) else None
+
+
+def _plain_path(path: str) -> str:
+    """A Windows extended-length path (with the verbatim prefix, or its UNC
+    form) as the plain path: the prefix made the mirror path `__abs/UNC/?/...`,
+    which Windows cannot create. Anything else is returned as is."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
 
 
 def _norm_root(root: str | None) -> str | None:
@@ -515,9 +527,10 @@ def watch_list(cfg: dict | None = None) -> list[str]:
     additions (cfg["watch"]), deduped in order. Adding a path never
     replaces the defaults."""
     cfg = load_config() if cfg is None else cfg
-    unwatch = set(cfg.get("unwatch") or [])
+    unwatch = {_plain_path(r) for r in cfg.get("unwatch") or []}
     out: list[str] = []
-    for rel in [*DEFAULT_WATCH, *(cfg.get("watch") or [])]:
+    for rel in [*DEFAULT_WATCH,
+                *(_plain_path(r) for r in cfg.get("watch") or [])]:
         if rel not in unwatch and rel not in out:
             out.append(rel)
     return out
@@ -526,14 +539,15 @@ def watch_list(cfg: dict | None = None) -> list[str]:
 def edit_watch_list(cfg: dict, add: list[str] = (),
                     remove: list[str] = ()) -> dict:
     """Apply `watch --add/--remove` to cfg in place and return it."""
-    watch = cfg.setdefault("watch", [])
-    unwatch = cfg.setdefault("unwatch", [])
-    for rel in add:
+    watch = cfg["watch"] = [_plain_path(r) for r in cfg.get("watch") or []]
+    unwatch = cfg["unwatch"] = [_plain_path(r)
+                                for r in cfg.get("unwatch") or []]
+    for rel in map(_plain_path, add):
         if rel in unwatch:
             unwatch.remove(rel)
         elif rel not in DEFAULT_WATCH and rel not in watch:
             watch.append(rel)
-    for rel in remove:
+    for rel in map(_plain_path, remove):
         if rel in watch:
             watch.remove(rel)
         if rel in DEFAULT_WATCH and rel not in unwatch:
@@ -596,6 +610,7 @@ def auto_memory_dir(project_root: str) -> str | None:
 def _expand_watch_entry(rel: str, project_root: str) -> str | None:
     """Absolute path for a watch-list entry, or None when it has no
     location (the auto-memory dir of a project without one)."""
+    rel = _plain_path(rel)
     if rel == AUTO_MEMORY:
         return auto_memory_dir(project_root)
     if rel == USER_CLAUDE_MD:
@@ -856,7 +871,7 @@ def _abs_rel(abspath: str) -> str:
     """__abs/<drive-or-root>/<path> for a file outside home and project.
     The drive letter or UNC host is a plain name, never `D:` (a colon is
     not a valid filename character on Windows)."""
-    drive, tail = os.path.splitdrive(abspath)
+    drive, tail = os.path.splitdrive(_plain_path(abspath))
     if drive:
         label = drive.strip("\\/:").replace("\\", "/")
         if drive.startswith(("\\\\", "//")):
@@ -1199,16 +1214,38 @@ def snap(project_root: str, message: str) -> str:
         return _snap(project_root, message)
 
 
-def snap_report(project_root: str, message: str) -> tuple[str, list]:
+def snap_report(project_root: str, message: str,
+                failed: list | None = None) -> tuple[str, list]:
     """snap(), plus the files it left out for being over max_file_bytes():
-    (sha, [(path, size), ...]) in path order."""
+    (sha, [(path, size), ...]) in path order. `failed`, if given, collects
+    (path, OSError) for watched entries that could not be copied (they are
+    left out; the others are snapshotted)."""
     too_big: list = []
     with locked():
-        sha = _snap(project_root, message, too_big)
+        sha = _snap(project_root, message, too_big, failed)
     return sha, sorted(set(too_big))
 
 
-def _snap(project_root: str, message: str, too_big: list | None = None) -> str:
+def _mirror_entry(ap: str, dest: str, too_big: list | None) -> None:
+    """Copy one watched path into the mirror at dest."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    # _copy_content, not copy2/copytree's default: the mirror must never
+    # inherit read-only modes, or the next snap cannot replace it.
+    # (dirs_exist_ok / the lexists check: a watched file inside a
+    # watched dir, e.g. ~/.claude/CLAUDE.md with ~ as the project.)
+    if os.path.isdir(ap):
+        # Symlinks are followed: the mirror holds the content behind
+        # them (restore() never writes it back through the link).
+        shutil.copytree(ap, dest, copy_function=_copy_content,
+                        ignore=functools.partial(_not_copied,
+                                                 too_big=too_big),
+                        dirs_exist_ok=True)
+    elif not os.path.lexists(dest):
+        _copy_content(ap, dest)
+
+
+def _snap(project_root: str, message: str, too_big: list | None = None,
+          failed: list | None = None) -> str:
     if not repo_ready():
         init_repo()
     _ensure_attributes()
@@ -1221,7 +1258,6 @@ def _snap(project_root: str, message: str, too_big: list | None = None) -> str:
         rel = _rel(ap, project_root)
         plan.append((rel, ap, _mirror_path(files_dir, rel)))
         entry_of.setdefault(rel, entry)
-    manifest = {rel: ap for rel, ap, _ in plan}
     # What each watched path IS: a path with a manifest entry but nothing in
     # the tree is an empty directory only if it was one. (A file that git
     # silently skipped used to look exactly like that, and `undo` then
@@ -1234,21 +1270,24 @@ def _snap(project_root: str, message: str, too_big: list | None = None) -> str:
     if os.path.lexists(files_dir):
         _remove_mirror(files_dir)
     os.makedirs(files_dir)
-    for rel, ap, dest in plan:
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        # _copy_content, not copy2/copytree's default: the mirror must never
-        # inherit read-only modes, or the next snap cannot replace it.
-        # (dirs_exist_ok / the lexists check: a watched file inside a
-        # watched dir, e.g. ~/.claude/CLAUDE.md with ~ as the project.)
-        if os.path.isdir(ap):
-            # Symlinks are followed: the mirror holds the content behind
-            # them (restore() never writes it back through the link).
-            shutil.copytree(ap, dest, copy_function=_copy_content,
-                            ignore=functools.partial(_not_copied,
-                                                     too_big=too_big),
-                            dirs_exist_ok=True)
-        elif not os.path.lexists(dest):
-            _copy_content(ap, dest)
+    copied = []
+    for item in plan:
+        rel, ap, dest = item
+        try:
+            _mirror_entry(ap, dest, too_big)
+        except OSError as e:
+            # One entry that cannot be mirrored (a path past Windows' limit)
+            # must not stop the others from being snapshotted.
+            if failed is None:
+                raise
+            failed.append((ap, e))
+            if os.path.isfile(dest):
+                _remove_mirror(dest)
+            continue
+        copied.append(item)
+    plan = copied
+    kinds = {rel: kinds[rel] for rel, _, _ in plan}
+    manifest = {rel: ap for rel, ap, _ in plan}
     if too_big:
         # The limit is for what a walk of a watched folder finds. A file the
         # watch list names itself was copied above whatever its size - it is
@@ -1313,7 +1352,8 @@ def _maybe_repack() -> None:
     the foreground. History is kept."""
     for line in _git(REPO_DIR, "count-objects", "-v").splitlines():
         key, _, value = line.partition(":")
-        if key == "count" and value.strip().isdigit()                 and int(value) > REPACK_LOOSE:
+        if (key == "count" and value.strip().isdigit()
+                and int(value) > REPACK_LOOSE):
             _git(REPO_DIR, "repack", "-d", "-q")
             return
 
@@ -1880,8 +1920,36 @@ def _swap_via_trash(ap: str, put_in_place, trash_dir: str,
     return True
 
 
+def resolve_entries(paths: list[str], project_root: str, sha: str) -> set[str]:
+    """The snapshot rels (as `log` names them) of the watched entries that
+    `paths` name: spelled as `log` shows them, or as a path relative to the
+    project root (or absolute). Entries are looked up in snapshot `sha` and
+    among the watched paths on disk. StewardError for a path that is none of
+    them (nothing has been changed by then)."""
+    root = _norm_root(project_root)
+    known = dict(_manifest_at(sha).get("files", {}))
+    for _, ap in _watched_entries(root):
+        known.setdefault(_rel(ap, root), ap)
+    out = set()
+    for path in paths:
+        want = path.replace(os.sep, "/").rstrip("/")
+        target = os.path.normcase(os.path.abspath(os.path.join(
+            root, os.path.expanduser(path))))
+        hit = [rel for rel, ap in known.items()
+               if display_rel(rel) == want or rel == want
+               or os.path.normcase(os.path.abspath(ap)) == target]
+        if not hit:
+            raise StewardError(
+                f"not a watched entry: {path} (watched entries, as `log` "
+                f"names them: " + ", ".join(sorted(map(display_rel, known)))
+                + "); nothing was changed")
+        out.update(hit)
+    return out
+
+
 def restore(sha: str, trash_dir: str | None = None,
-            project_root: str | None = None) -> list[str]:
+            project_root: str | None = None,
+            only: set[str] | None = None) -> list[str]:
     """Restore watched files from a snapshot, so that afterwards the
     watched files ARE the snapshot. Files that exist now but didn't in
     the snapshot are moved to trash instead of deleted — directories
@@ -1895,13 +1963,17 @@ def restore(sha: str, trash_dir: str | None = None,
     snapshot belongs to a different project, and SnapshotDamagedError
     (before anything is touched) when the snapshot cannot supply what its
     manifest lists. Serialised with every other sessionsteward process.
+
+    `only`: snapshot rels (see resolve_entries); the other entries are left
+    alone.
     """
     with locked():
-        return _restore(sha, trash_dir, project_root)
+        return _restore(sha, trash_dir, project_root, only)
 
 
 def _restore(sha: str, trash_dir: str | None,
-             project_root: str | None) -> list[str]:
+             project_root: str | None,
+             only: set[str] | None = None) -> list[str]:
     manifest = check_restore(sha, project_root)
     _ensure_attributes()  # `git archive` below honours attributes
     restored = []
@@ -1926,10 +1998,11 @@ def _restore(sha: str, trash_dir: str | None,
         if ap in targets or not os.path.lexists(ap):
             continue
         try:
-            if _rel(ap, root) in files:
-                continue
+            rel = _rel(ap, root)
         except StewardError:
             continue  # never sweep a path that cannot even be mirrored
+        if rel in files or (only is not None and rel not in only):
+            continue
         if not _in_scope(entry, manifest):
             restored.append(f"kept {ap}: not watched when snapshot "
                             f"{sha[:7]} was taken")
@@ -1947,6 +2020,8 @@ def _restore(sha: str, trash_dir: str | None,
     modes = _tree_blobs(sha)   # git file mode of every file in the snapshot
     bits = _manifest_modes(manifest)   # group/other bits (see _apply_modes)
     for rel, ap in files.items():
+        if only is not None and rel not in only:
+            continue
         data, is_dir = _read_snapshot_file(sha, rel)
         if os.path.islink(ap):
             # A top-level watched path that is a link: the snapshot holds
@@ -2013,14 +2088,23 @@ def _restore(sha: str, trash_dir: str | None,
             # One unwritable target (0444 / read-only attribute, or a dir
             # now sitting where the file was) must not abort the restore
             # half-way: report it and carry on with the rest.
-            try:
+            def write_file(ap=ap, data=data):
                 os.makedirs(os.path.dirname(ap), exist_ok=True)
                 with open(ap, "wb") as f:
                     f.write(data)
-            except OSError as e:
-                restored.append(f"skipped {ap}: {e.strerror or e} "
-                                f"(left untouched)")
-                continue
+            if os.path.isdir(ap):
+                # a directory now sits where the snapshot has a file: it
+                # goes to the trash, never deleted
+                if not _swap_via_trash(ap, write_file, trash_dir, restored,
+                                       trashed):
+                    continue
+            else:
+                try:
+                    write_file()
+                except OSError as e:
+                    restored.append(f"skipped {ap}: {e.strerror or e} "
+                                    f"(left untouched)")
+                    continue
             _set_executable(ap, modes.get(rel) == "100755")
             _narrow_to_recorded(ap, rel, bits)
             restored.append(ap)

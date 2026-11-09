@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Without `--root`, the project is `$CLAUDE_PROJECT_DIR` (if set), else the git
+  top level of the current directory, else the current directory; so hooks and
+  commands work from a subdirectory. A warning on stderr says when that
+  folder has no `CLAUDE.md`, `AGENTS.md` or `.claude`. Explicit `--root` is
+  unchanged.
+- Long Windows paths: a `\\?\` prefix on a watched path (config, `watch
+  --add`) is stripped, git runs with `core.longpaths=true`, and a watched entry
+  that cannot be copied is reported by name (with its path length and the
+  `LongPathsEnabled` hint) while the other entries are snapshotted.
+- `undo [path...]` and `restore <sha> [path...]` restore only the named
+  watched entries (names as `log` shows them); an unknown path exits 2 and
+  changes nothing.
+- `undo`/`restore` replace a directory that sits where the snapshot has a file
+  (and the reverse) by moving it to the trash, instead of reporting
+  "Permission denied".
+- `diff` prints a `## name  (+a/-b)` header before each changed file.
+- `diet`: duplicates ignore lines with no letter or digit (table rules, dash
+  lines, banners), need 20 characters after normalising (was 40 raw), are
+  shown without the list marker, and the saved figure is counted on the
+  normalised text.
+- `undo --steps` and `log --limit` reject 0 and negative numbers (exit 2);
+  `--help` is ASCII-only.
+- README: hook and `diet` examples match the real output.
+
 - `CLAUDE_CONFIG_DIR` is now honoured for the user-level `CLAUDE.md` and for
   the `settings.json` that `install-hooks --write` merges into (it already
   was for the auto-memory directory).

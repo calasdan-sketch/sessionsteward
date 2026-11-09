@@ -699,11 +699,9 @@ class TestSteward(unittest.TestCase):
         self.assertEqual(core_mod.watch_list(), core_mod.DEFAULT_WATCH)
         self.assertNotIn("unwatch", core_mod.load_config())
 
-    def test_restore_skips_unwritable_target_and_exits_1(self):
-        # A target that cannot be written (here: a directory now sits
-        # where the file was; on a 0444 file it was a PermissionError)
-        # tracebacked out of restore half-way. It must be reported as
-        # skipped, the other files restored, and the CLI exit 1.
+    def test_restore_replaces_a_directory_sitting_where_a_file_was(self):
+        # A directory now sits where the snapshot has a file: it is moved
+        # to the trash (contents intact) and the file is restored.
         notes = os.path.join(self.proj, "NOTES.md")
         with open(notes, "w") as f:
             f.write("notes v1\n")
@@ -719,11 +717,12 @@ class TestSteward(unittest.TestCase):
             f.write("now a dir\n")
         self._cli("snap", "-m", "v2")
         code, out = self._cli("undo")  # must not raise
-        self.assertEqual(code, 1)
-        self.assertRegex(out, r"skipped .*NOTES\.md: .*\(left untouched\)")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"moved .*NOTES\.md -> ")
         with open(claude) as f:
             self.assertIn("Be helpful.", f.read())  # the rest was restored
-        self.assertTrue(os.path.isfile(os.path.join(notes, "inner.txt")))
+        with open(notes) as f:
+            self.assertEqual(f.read(), "notes v1\n")
 
     @unittest.skipIf(IS_ROOT, "root ignores permission bits")
     def test_read_only_file_restore_skipped(self):

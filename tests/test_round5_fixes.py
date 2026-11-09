@@ -535,7 +535,7 @@ class TestWatchSurvivesContention(Base):
             ticks["n"] += 1
             return {"x": ticks["n"]}
 
-        def flaky_snap(root, message):
+        def flaky_snap(root, message, failed=None):
             ticks["snaps"] += 1
             if ticks["snaps"] == 1:
                 raise core_mod.GitError("git add -A -f failed: index.lock")
@@ -1253,7 +1253,7 @@ class TestDiffShowsEveryChangedLine(Base):
         write(self.claude, "".join(f"new {i}\n" for i in range(150)))
         self.assertEqual(self.cli("snap", "-m", "v2")[0], 0)
         lines = [ln for ln in self.diff_lines() if ln]
-        self.assertEqual(len(lines), 201)
+        self.assertEqual(len(lines), 202)  # header, 200 lines, cut note
         self.assertEqual(lines[-1],
                          "... 100 more changed line(s) not shown")
 

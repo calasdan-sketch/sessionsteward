@@ -151,13 +151,18 @@ class TestDiet(Base):
         self.assertEqual(rep["n_duplicates"], 1)
         d = rep["duplicates"][0]
         self.assertEqual(d["count"], 3)
-        self.assertEqual(d["saved"], 2 * len(f"* {line}"))
+        self.assertEqual(d["saved"], 2 * len(line.lower()))
         self.assertEqual(d["by_file"]["CLAUDE.md"], 2)
         text = diet_mod.render(rep)
         self.assertIn("duplicate chars", text)
         self.assertNotIn(" ...", text)
         self.assertNotIn(self.proj, text)
         self.assertIn("`CLAUDE.md`", text)
+
+    def test_render_has_no_absolute_path(self):
+        self.put("CLAUDE.md", "Some instructions that are long enough.\n")
+        self.assertNotIn(str(self.proj), diet_mod.render(
+            diet_mod.analyze(self.proj)))
 
     def test_truncated_dupe_line_gets_ellipsis(self):
         line = "w " * 80

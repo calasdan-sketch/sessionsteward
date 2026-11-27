@@ -18,7 +18,7 @@ import sys
 import tempfile
 import unicodedata
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from unittest import mock
 
 try:   # pytest imports tests/ as a package, unittest discover as top-level
@@ -31,10 +31,10 @@ from sessionsteward import cli as cli_mod
 from sessionsteward import core as core_mod
 
 try:
-    from .test_round5_fixes import Base, REPO_ROOT, plain_git, slurp, write
+    from .test_round5_fixes import Base, REPO_ROOT, slurp, write
     from .test_round6_fixes import case_insensitive, listed
 except ImportError:
-    from test_round5_fixes import Base, REPO_ROOT, plain_git, slurp, write
+    from test_round5_fixes import Base, REPO_ROOT, slurp, write
     from test_round6_fixes import case_insensitive, listed
 
 
@@ -161,7 +161,7 @@ class TestHandEditedConfigNeverTracebacks(Base):
                      '{"watch": []}'.encode("utf-16-le"),
                      b"\xfe\xff\x00{\x00}"):
             self.put(data)
-            err = self.assert_refused("snap", mentions=("UTF-16", "UTF-8"))
+            self.assert_refused("snap", mentions=("UTF-16", "UTF-8"))
 
     def test_invalid_utf8_is_one_error_line(self):
         self.put(b'{"watch": ["caf\xe9.md"]}')
@@ -319,7 +319,7 @@ class TestWatchRefusesWhatCanNeverBeMirrored(Base):
 
     def test_the_project_root_is_refused_at_add(self):
         for entry in self.root_spellings():
-            err = self.assert_refused("watch", "--add", entry,
+            self.assert_refused("watch", "--add", entry,
                                       mentions=("project root", "watch --add"))
         self.assertFalse(os.path.exists(core_mod.REPO_DIR), "touched the repo")
 

@@ -6,7 +6,6 @@ import io
 import json
 import os
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
 from unittest import mock
 
 try:
@@ -15,7 +14,6 @@ except ImportError:
     import _isolate  # noqa: F401
 
 from sessionsteward import cli as cli_mod
-from sessionsteward import core as core_mod
 
 try:
     from .test_round5_fixes import Base, write

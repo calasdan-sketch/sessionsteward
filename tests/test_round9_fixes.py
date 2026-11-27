@@ -3,7 +3,6 @@ and gc, @imports in diet, MEMORY.md cap, path-scoped rules, duplicate
 detection. Temp dirs only (hermetic Base from the round-5 tests)."""
 from __future__ import annotations
 
-import json
 import os
 import unittest
 from unittest import mock

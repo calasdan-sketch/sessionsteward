@@ -11,7 +11,6 @@ import io
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -294,7 +293,7 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
         self.assertEqual(self.trash_entries(), [])
 
     def test_undo_onto_a_torn_snapshot_is_refused_too(self):
-        torn = self.forge_commit("torn", drop_from_tree=["CLAUDE.md"])
+        self.forge_commit("torn", drop_from_tree=["CLAUDE.md"])
         write(self.claude, "dirty\n")
         code, out, err = self.cli("undo")
         # undo steps from the pre-undo snapshot onto the torn one

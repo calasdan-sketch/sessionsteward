@@ -281,7 +281,7 @@ otherwise look changed for ever, and `undo` would take an extra `pre-undo`
 snapshot every time - seen with hand-made names, not on a Mac); two files
 that differ only that way are still two, never taken for one. One
 limit remains: a project is identified by its path as it is spelled, so the
-same folder reached as `C:\Users\Dan\Proj` and as `c:\users\dan\proj` is two
+same folder reached as `C:\Users\Alice\Proj` and as `c:\users\alice\proj` is two
 projects with two histories (`undo` from the second says `nothing to
 restore`); start sessionsteward from the same spelling every time, or pass
 `--root`. The tests reproduce the rename on any OS by telling git to ignore

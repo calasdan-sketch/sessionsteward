@@ -141,3 +141,11 @@ class Round12(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Round13(Base):
+    def test_restore_unknown_snapshot_names_it_in_full(self):
+        self.cli("snap")
+        code, out, err = self.cli("restore", "no-such-snapshot-name")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no-such-snapshot-name", out + err)

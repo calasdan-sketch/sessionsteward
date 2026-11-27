@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 - 2026-11-27
+
+- `restore` / `undo` with an unknown snapshot name now repeats the name as typed in full. Before it cut the name to 7 characters (`no such snapshot: yesterd`).
+
 ## 0.1.4 - 2026-11-27
 
 - Docs: branded README with a banner, a real demo transcript, a "Limits up front" section that says snapshots hold memory files verbatim (a pasted secret persists), and project URLs in the package metadata. The `--help` scope note now says Monomem (was OneMemory).

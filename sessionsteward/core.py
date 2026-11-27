@@ -1600,7 +1600,7 @@ def check_restore(sha: str, project_root: str | None = None) -> dict:
             raise NothingToRestoreError(
                 f"nothing to restore - no snapshots yet "
                 f"(snapshot {sha[:7]} has no file manifest)")
-        raise NothingToRestoreError(f"no such snapshot: {sha[:7]}")
+        raise NothingToRestoreError(f"no such snapshot: {sha}")
     if project_root is not None:
         want = _norm_root(project_root)
         got = _norm_root(manifest.get("project_root"))

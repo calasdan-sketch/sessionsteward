@@ -5,6 +5,7 @@ locations point into a temp dir, every GIT_* variable is removed, and the
 child processes of the real-subprocess tests get PYTHONUNBUFFERED removed
 (it hides buffered-flush failures).
 """
+
 from __future__ import annotations
 
 import io
@@ -19,7 +20,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from . import _isolate  # noqa: F401  (first: a private temp directory)
 except ImportError:
     import _isolate  # noqa: F401
@@ -54,11 +55,19 @@ def slurp(path: str) -> bytes:
 def plain_git(repo: str, *args: str) -> str:
     """git as the TEST looks at a repo: no location or identity variables
     (the tests set some on purpose), only the hermetic config ones."""
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith("GIT_")
-           or k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-    p = subprocess.run(["git", "-C", repo, *args], capture_output=True,
-                       text=True, encoding="utf-8", env=env, timeout=60)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+    }
+    p = subprocess.run(
+        ["git", "-C", repo, *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        timeout=60,
+    )
     if p.returncode != 0:
         raise AssertionError(f"git {' '.join(args)} failed: {p.stderr}")
     return p.stdout
@@ -85,9 +94,11 @@ class Base(unittest.TestCase):
         # in-process calls and `python -m sessionsteward` children share
         # one snapshots repo (and one lock)
         dot = os.path.join(home, ".sessionsteward")
-        for name, value in (("REPO_DIR", os.path.join(dot, "snapshots")),
-                            ("CONFIG_PATH", os.path.join(dot, "config.json")),
-                            ("TRASH_DIR", os.path.join(dot, "trash"))):
+        for name, value in (
+            ("REPO_DIR", os.path.join(dot, "snapshots")),
+            ("CONFIG_PATH", os.path.join(dot, "config.json")),
+            ("TRASH_DIR", os.path.join(dot, "trash")),
+        ):
             p = mock.patch.object(core_mod, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -98,11 +109,15 @@ class Base(unittest.TestCase):
         self.addCleanup(env.stop)
         for k in [k for k in os.environ if k.startswith("GIT_")]:
             del os.environ[k]
-        os.environ.update({
-            "HOME": home, "USERPROFILE": home,
-            "XDG_CONFIG_HOME": os.path.join(tmp, "xdg"),
-            "GIT_CONFIG_GLOBAL": self._gitconfig, "GIT_CONFIG_NOSYSTEM": "1",
-        })
+        os.environ.update(
+            {
+                "HOME": home,
+                "USERPROFILE": home,
+                "XDG_CONFIG_HOME": os.path.join(tmp, "xdg"),
+                "GIT_CONFIG_GLOBAL": self._gitconfig,
+                "GIT_CONFIG_NOSYSTEM": "1",
+            }
+        )
         os.environ.pop("CLAUDE_CONFIG_DIR", None)
         self.proj = os.path.join(tmp, "proj")
         write(os.path.join(self.proj, "CLAUDE.md"), "# Project\n\nBe helpful.\n")
@@ -125,10 +140,20 @@ class Base(unittest.TestCase):
 
     def run_child(self, *args, root=None, timeout=60, **kw):
         return subprocess.run(
-            [sys.executable, "-m", "sessionsteward",
-             "--root", root or self.proj, *args],
-            capture_output=True, cwd=REPO_ROOT, env=self.child_env(),
-            timeout=timeout, **kw)
+            [
+                sys.executable,
+                "-m",
+                "sessionsteward",
+                "--root",
+                root or self.proj,
+                *args,
+            ],
+            capture_output=True,
+            cwd=REPO_ROOT,
+            env=self.child_env(),
+            timeout=timeout,
+            **kw,
+        )
 
     def log(self, root=None):
         return core_mod.log(50, project_root=root or self.proj)
@@ -139,23 +164,31 @@ class Base(unittest.TestCase):
         except OSError:
             return []
 
-    def forge_commit(self, message="forged", *, drop_from_tree=(),
-                     edit_manifest=None):
+    def forge_commit(self, message="forged", *, drop_from_tree=(), edit_manifest=None):
         """Commit a hand-made snapshot on top of HEAD: files removed from
         the tree and/or the manifest edited, the way a torn or an old
         snapshot looks. Returns the new sha."""
         repo = core_mod.REPO_DIR
         for rel in drop_from_tree:
-            core_mod._git(repo, "rm", "-q", "-r", "--cached", "--",
-                          f"files/{rel}")
+            core_mod._git(repo, "rm", "-q", "-r", "--cached", "--", f"files/{rel}")
         if edit_manifest is not None:
             mpath = os.path.join(repo, "manifest.json")
             m = json.loads(slurp(mpath).decode("utf-8"))
             edit_manifest(m)
             write(mpath, json.dumps(m, indent=2))
             core_mod._git(repo, "add", "-f", "manifest.json")
-        core_mod._git(repo, "-c", "user.name=t", "-c", "user.email=t@t",
-                      "commit", "-q", "--allow-empty", "-m", message)
+        core_mod._git(
+            repo,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            message,
+        )
         return core_mod._git(repo, "rev-parse", "HEAD").strip()
 
 
@@ -181,18 +214,19 @@ class TestIgnoredFilesAreSnapshotted(Base):
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.isfile(local), "live file became a directory")
         self.assertEqual(slurp(local), b"a\n")
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         b"# Project\n\nBe helpful.\n")
+        self.assertEqual(
+            slurp(os.path.join(self.proj, "CLAUDE.md")), b"# Project\n\nBe helpful.\n"
+        )
 
     def test_the_default_xdg_ignore_file_does_not_hide_a_watched_file(self):
         # the panel's repro: ~/.config/git/ignore, no core.excludesFile set
-        write(os.path.join(self._tmp, "xdg", "git", "ignore"),
-              "CLAUDE.local.md\n")
+        write(os.path.join(self._tmp, "xdg", "git", "ignore"), "CLAUDE.local.md\n")
         local = os.path.join(self.proj, "CLAUDE.local.md")
         write(local, "a\n")
         self.assertEqual(self.cli("init")[0], 0)
-        listed = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r",
-                               "--name-only", "HEAD")
+        listed = core_mod._git(
+            core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"
+        )
         self.assertIn("files/CLAUDE.local.md", listed)
         write(local, "b\n")
         write(os.path.join(self.proj, "CLAUDE.md"), "x\n")
@@ -209,8 +243,9 @@ class TestIgnoredFilesAreSnapshotted(Base):
         write(os.path.join(self.proj, ".claude", ".gitignore"), "*\n")
         write(notes, "notes v1\n")
         self.assertEqual(self.cli("init")[0], 0)
-        listed = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r",
-                               "--name-only", "HEAD")
+        listed = core_mod._git(
+            core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"
+        )
         self.assertIn("files/.claude/notes.md", listed)
         self.assertIn("files/.claude/settings.json", listed)
         write(notes, "clobbered\n")
@@ -231,9 +266,8 @@ class TestIgnoredFilesAreSnapshotted(Base):
 
         def lossy(repo, *args):
             if args[:1] == ("add",):
-                real_git(repo, "add", "-A")        # honours ignore rules
-                real_git(repo, "rm", "-q", "--cached", "--",
-                         "files/CLAUDE.md")
+                real_git(repo, "add", "-A")  # honours ignore rules
+                real_git(repo, "rm", "-q", "--cached", "--", "files/CLAUDE.md")
                 return ""
             return real_git(repo, *args)
 
@@ -289,7 +323,7 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
         before = self._live_state()
         code, out, err = self.cli("restore", torn[:7])
         self.assertEqual(code, 1, out + err)
-        self.assertEqual(self._live_state(), before)   # .claude not swapped
+        self.assertEqual(self._live_state(), before)  # .claude not swapped
         self.assertEqual(self.trash_entries(), [])
 
     def test_undo_onto_a_torn_snapshot_is_refused_too(self):
@@ -305,6 +339,7 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
     def test_type_mismatch_is_refused(self):
         def kinds_swapped(m):
             m["kinds"] = {"CLAUDE.md": "dir", ".claude": "file"}
+
         bad = self.forge_commit("mismatch", edit_manifest=kinds_swapped)
         before = self._live_state()
         code, out, err = self.cli("restore", bad[:7])
@@ -318,8 +353,10 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
         # restore is refused instead of guessing.
         def legacy(m):
             m.pop("kinds", None)
-        old = self.forge_commit("legacy", drop_from_tree=["CLAUDE.md"],
-                                edit_manifest=legacy)
+
+        old = self.forge_commit(
+            "legacy", drop_from_tree=["CLAUDE.md"], edit_manifest=legacy
+        )
         before = self._live_state()
         code, out, err = self.cli("restore", old[:7])
         self.assertEqual(code, 1, out + err)
@@ -330,6 +367,7 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
     def test_old_snapshot_without_kinds_still_restores_when_complete(self):
         def legacy(m):
             m.pop("kinds", None)
+
         good = self.forge_commit("legacy-ok", edit_manifest=legacy)
         write(self.claude, "later\n")
         code, out, err = self.cli("restore", good[:7])
@@ -341,7 +379,7 @@ class TestRestoreVerifiesTheSnapshotFirst(Base):
         # and no tree entry: that is legitimate when the manifest says dir
         shutil.rmtree(self.dot)
         os.makedirs(self.dot)
-        write(os.path.join(self.dot, "debug.log"), "noise\n")   # ignored name
+        write(os.path.join(self.dot, "debug.log"), "noise\n")  # ignored name
         self.assertEqual(self.cli("snap", "-m", "empty-dot")[0], 0)
         empty = self.log()[0]["sha"]
         self.assertEqual(core_mod._manifest_at(empty)["kinds"][".claude"], "dir")
@@ -361,10 +399,21 @@ class TestSnapshotsAreSerialised(Base):
         env = self.child_env()
         env["SESSIONSTEWARD_LOCK_TIMEOUT"] = timeout
         return subprocess.Popen(
-            [sys.executable, "-m", "sessionsteward", "--root",
-             root or self.proj, "snap", "-m", message],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=REPO_ROOT,
-            env=env)
+            [
+                sys.executable,
+                "-m",
+                "sessionsteward",
+                "--root",
+                root or self.proj,
+                "snap",
+                "-m",
+                message,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=REPO_ROOT,
+            env=env,
+        )
 
     def _finish(self, p, timeout=60):
         try:
@@ -373,8 +422,11 @@ class TestSnapshotsAreSerialised(Base):
             p.kill()
             out, err = p.communicate()
             self.fail("child did not finish: " + err.decode("utf-8", "replace"))
-        return p.returncode, out.decode("utf-8", "replace"), \
-            err.decode("utf-8", "replace")
+        return (
+            p.returncode,
+            out.decode("utf-8", "replace"),
+            err.decode("utf-8", "replace"),
+        )
 
     def test_a_second_snap_waits_for_the_lock(self):
         self.assertEqual(self.cli("init")[0], 0)
@@ -397,20 +449,19 @@ class TestSnapshotsAreSerialised(Base):
         self.assertIn("error:", err)
         self.assertIn("another sessionsteward", err)
         self.assertNotIn("Traceback", err)
-        self.assertEqual([s["message"] for s in self.log()],
-                         ["initial snapshot"])
+        self.assertEqual([s["message"] for s in self.log()], ["initial snapshot"])
 
     def test_lock_is_reentrant_and_released_afterwards(self):
         write(os.path.join(self.proj, "CLAUDE.md"), "changed\n")
         self.assertEqual(self.cli("init")[0], 0)
         with core_mod.locked():
-            with core_mod.locked():     # nested calls (undo -> snap) must not deadlock
+            with core_mod.locked():  # nested calls (undo -> snap) must not deadlock
                 pass
             rc, _, err = self._finish(self._snap_child(timeout="0.3"))
             self.assertEqual(rc, 2, "the outer lock must still be held")
         with self.assertRaises(ZeroDivisionError):
             with core_mod.locked():
-                1 / 0                   # an error inside must release the lock
+                1 / 0  # an error inside must release the lock
         rc, _, err = self._finish(self._snap_child(timeout="10"))
         self.assertEqual(rc, 0, err)
 
@@ -420,8 +471,7 @@ class TestSnapshotsAreSerialised(Base):
         with core_mod.locked():
             path = core_mod.lock_path()
         self.assertTrue(os.path.exists(path))
-        self.assertNotEqual(os.path.dirname(path),
-                            os.path.realpath(core_mod.REPO_DIR))
+        self.assertNotEqual(os.path.dirname(path), os.path.realpath(core_mod.REPO_DIR))
         self.assertNotIn(os.path.basename(path), os.listdir(core_mod.REPO_DIR))
 
     def test_concurrent_snaps_never_fail_or_tear(self):
@@ -449,13 +499,13 @@ class TestSnapshotsAreSerialised(Base):
             for s in snaps:
                 manifest = core_mod._manifest_at(s["sha"])
                 self.assertTrue(manifest, s)
-                self.assertEqual(core_mod._snapshot_problems(
-                    s["sha"], manifest), [], s)
+                self.assertEqual(core_mod._snapshot_problems(s["sha"], manifest), [], s)
 
     def test_windows_locking_path(self):
         # msvcrt.locking is what Windows has: a non-blocking attempt that
         # raises EACCES while the region is held, then LK_UNLCK on release
         import errno
+
         calls = []
 
         class FakeMsvcrt:
@@ -463,12 +513,16 @@ class TestSnapshotsAreSerialised(Base):
 
             def locking(self, fd, mode, nbytes):
                 calls.append((mode, nbytes))
-                if mode == self.LK_NBLCK and \
-                        [c for c in calls if c[0] == self.LK_NBLCK][2:] == []:
+                if (
+                    mode == self.LK_NBLCK
+                    and [c for c in calls if c[0] == self.LK_NBLCK][2:] == []
+                ):
                     raise OSError(errno.EACCES, "Permission denied")
 
-        with mock.patch.object(core_mod, "fcntl", None), \
-                mock.patch.object(core_mod, "msvcrt", FakeMsvcrt()):
+        with (
+            mock.patch.object(core_mod, "fcntl", None),
+            mock.patch.object(core_mod, "msvcrt", FakeMsvcrt()),
+        ):
             with core_mod.locked(timeout=10):
                 pass
         self.assertEqual(calls, [(2, 1), (2, 1), (2, 1), (0, 1)])
@@ -478,12 +532,20 @@ class TestSnapshotsAreSerialised(Base):
         # process must not get in between those steps. The same goes for the
         # read-modify-write of config.json in `watch --add`.
         import contextlib
-        writers = [["init"], ["snap"], ["precompact"], ["undo"],
-                   ["restore", "abc1234"], ["watch", "--add", "NOTES.md"],
-                   ["watch", "--remove", "AGENTS.md"]]
+
+        writers = [
+            ["init"],
+            ["snap"],
+            ["precompact"],
+            ["undo"],
+            ["restore", "abc1234"],
+            ["watch", "--add", "NOTES.md"],
+            ["watch", "--remove", "AGENTS.md"],
+        ]
         readers = [["log"], ["diff"], ["diet"], ["install-hooks"]]
-        for argv, must_lock in ([(a, True) for a in writers]
-                                + [(a, False) for a in readers]):
+        for argv, must_lock in [(a, True) for a in writers] + [
+            (a, False) for a in readers
+        ]:
             events = []
 
             @contextlib.contextmanager
@@ -500,11 +562,12 @@ class TestSnapshotsAreSerialised(Base):
 
             names = {"watch": "cmd_watch_edit"}
             attr = names.get(argv[0], "cmd_" + argv[0].replace("-", "_"))
-            with mock.patch.object(core_mod, "locked", recording_lock), \
-                    mock.patch.object(cli_mod, attr, command):
+            with (
+                mock.patch.object(core_mod, "locked", recording_lock),
+                mock.patch.object(cli_mod, attr, command),
+            ):
                 self.cli(*argv)
-            expected = (["lock", "command", "unlock"] if must_lock
-                        else ["command"])
+            expected = ["lock", "command", "unlock"] if must_lock else ["command"]
             self.assertEqual(events, expected, argv)
 
     def test_unusable_locking_is_reported_not_ignored(self):
@@ -545,10 +608,11 @@ class TestWatchSurvivesContention(Base):
             if ticks["sleeps"] > 3:
                 raise KeyboardInterrupt
 
-        with mock.patch.object(core_mod, "file_mtimes", changing), \
-                mock.patch.object(core_mod, "snap_report", flaky_snap), \
-                mock.patch.object(cli_mod, "time",
-                                  mock.Mock(sleep=stop_after_a_few)):
+        with (
+            mock.patch.object(core_mod, "file_mtimes", changing),
+            mock.patch.object(core_mod, "snap_report", flaky_snap),
+            mock.patch.object(cli_mod, "time", mock.Mock(sleep=stop_after_a_few)),
+        ):
             code, out, err = self.cli("watch", "--interval", "0.1")
         self.assertEqual(code, 0, err)
         self.assertGreaterEqual(ticks["snaps"], 2)
@@ -565,8 +629,18 @@ class TestCorruptManifestsAreSkipped(Base):
         repo = core_mod.REPO_DIR
         write(os.path.join(repo, "manifest.json"), "")
         core_mod._git(repo, "add", "-f", "manifest.json")
-        core_mod._git(repo, "-c", "user.name=t", "-c", "user.email=t@t",
-                      "commit", "-q", "--allow-empty", "-m", "zero-byte")
+        core_mod._git(
+            repo,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "zero-byte",
+        )
         return core_mod._git(repo, "rev-parse", "HEAD").strip()
 
     def test_other_projects_keep_working(self):
@@ -625,7 +699,7 @@ class TestInstallHooksWriteNeverClobbers(Base):
         self.assertNotIn("preserved", out + err)
         self.assertNotIn("Traceback", err)
         # what to add by hand is printed
-        payload = json.loads(out[out.index("{"):out.rindex("}") + 1])
+        payload = json.loads(out[out.index("{") : out.rindex("}") + 1])
         self.assertIn("PreCompact", payload["hooks"])
         self.assertIn("SessionStart", payload["hooks"])
 
@@ -679,7 +753,7 @@ class TestInstallHooksWriteNeverClobbers(Base):
         first, bak = slurp(self.settings), slurp(self.settings + ".bak")
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
         self.assertEqual(slurp(self.settings), first)
-        self.assertEqual(slurp(self.settings + ".bak"), bak)   # still the original
+        self.assertEqual(slurp(self.settings + ".bak"), bak)  # still the original
         self.assertEqual(bak, b'{"model": "opus"}')
 
     def test_crlf_line_endings_are_kept(self):
@@ -696,8 +770,7 @@ class TestInstallHooksWriteNeverClobbers(Base):
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
         self.assertIn("PreCompact", json.loads(slurp(self.settings))["hooks"])
 
-    @unittest.skipIf(not hasattr(os, "symlink") or os.name == "nt",
-                     "POSIX symlinks")
+    @unittest.skipIf(not hasattr(os, "symlink") or os.name == "nt", "POSIX symlinks")
     def test_symlinked_settings_stays_a_symlink(self):
         # dotfile managers link ~/.claude/settings.json into a repo
         real = os.path.join(self._tmp, "dotfiles", "settings.json")
@@ -706,15 +779,16 @@ class TestInstallHooksWriteNeverClobbers(Base):
         os.symlink(real, self.settings)
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
         self.assertTrue(os.path.islink(self.settings))
-        self.assertEqual(os.path.realpath(self.settings),
-                         os.path.realpath(real))
+        self.assertEqual(os.path.realpath(self.settings), os.path.realpath(real))
         merged = json.loads(slurp(real))
         self.assertEqual(merged["model"], "opus")
         self.assertIn("PreCompact", merged["hooks"])
 
     def test_other_tools_hooks_are_untouched(self):
-        mine = {"matcher": "Bash", "hooks": [{"type": "command",
-                                              "command": "echo mine"}]}
+        mine = {
+            "matcher": "Bash",
+            "hooks": [{"type": "command", "command": "echo mine"}],
+        }
         self.put(json.dumps({"hooks": {"PreToolUse": [mine]}}).encode())
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
         merged = json.loads(slurp(self.settings))
@@ -733,8 +807,17 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         write(os.path.join(user, "notes.txt"), "mine\n")
         plain_git(user, "init", "-q")
         plain_git(user, "add", "-A")
-        plain_git(user, "-c", "user.name=u", "-c", "user.email=u@u",
-                  "commit", "-q", "-m", "mine")
+        plain_git(
+            user,
+            "-c",
+            "user.name=u",
+            "-c",
+            "user.email=u@u",
+            "commit",
+            "-q",
+            "-m",
+            "mine",
+        )
         return user
 
     def test_an_absolute_git_dir_does_not_make_init_commit_into_your_repo(self):
@@ -745,13 +828,12 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         code, out, err = self.cli("init")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(plain_git(user, "rev-parse", "HEAD").strip(), before)
-        self.assertEqual(plain_git(user, "rev-list", "--count", "--all").strip(),
-                         "1")
-        self.assertNotIn("sessionsteward", plain_git(user, "config", "--local",
-                                                     "--list"))
+        self.assertEqual(plain_git(user, "rev-list", "--count", "--all").strip(), "1")
+        self.assertNotIn(
+            "sessionsteward", plain_git(user, "config", "--local", "--list")
+        )
         self.assertTrue(os.path.isdir(os.path.join(core_mod.REPO_DIR, ".git")))
-        self.assertEqual([s["message"] for s in self.log()],
-                         ["initial snapshot"])
+        self.assertEqual([s["message"] for s in self.log()], ["initial snapshot"])
 
     def test_the_index_file_variable_is_not_written(self):
         # a git pre-commit hook runs with GIT_INDEX_FILE pointing at the
@@ -764,18 +846,31 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         self.assertFalse(os.path.exists(index), "their index was used")
 
     def test_author_committer_and_date_variables_do_not_leak_in(self):
-        os.environ.update({
-            "GIT_AUTHOR_NAME": "Mallory", "GIT_AUTHOR_EMAIL": "m@example.org",
-            "GIT_COMMITTER_NAME": "Mallory",
-            "GIT_COMMITTER_EMAIL": "m@example.org",
-            "GIT_AUTHOR_DATE": "2001-01-01T00:00:00Z",
-            "GIT_COMMITTER_DATE": "2001-01-01T00:00:00Z"})
+        os.environ.update(
+            {
+                "GIT_AUTHOR_NAME": "Mallory",
+                "GIT_AUTHOR_EMAIL": "m@example.org",
+                "GIT_COMMITTER_NAME": "Mallory",
+                "GIT_COMMITTER_EMAIL": "m@example.org",
+                "GIT_AUTHOR_DATE": "2001-01-01T00:00:00Z",
+                "GIT_COMMITTER_DATE": "2001-01-01T00:00:00Z",
+            }
+        )
         self.assertEqual(self.cli("init")[0], 0)
-        who = plain_git(core_mod.REPO_DIR, "log", "-1", "--date=short",
-                        "--format=%an|%ae|%cn|%ce|%ad|%cd").strip()
-        self.assertTrue(who.startswith(
-            "sessionsteward|sessionsteward@local|sessionsteward|"
-            "sessionsteward@local|"), who)
+        who = plain_git(
+            core_mod.REPO_DIR,
+            "log",
+            "-1",
+            "--date=short",
+            "--format=%an|%ae|%cn|%ce|%ad|%cd",
+        ).strip()
+        self.assertTrue(
+            who.startswith(
+                "sessionsteward|sessionsteward@local|sessionsteward|"
+                "sessionsteward@local|"
+            ),
+            who,
+        )
         self.assertNotIn("2001-01-01", who)
 
     def test_config_injected_through_the_environment_is_ignored(self):
@@ -784,31 +879,40 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         os.environ["GIT_CONFIG_KEY_0"] = "commit.gpgsign"
         os.environ["GIT_CONFIG_VALUE_0"] = "true"
         os.environ["GIT_CONFIG_PARAMETERS"] = "'core.hooksPath=/nonexistent'"
-        self.gitconfig("[gpg]\n\tprogram = "
-                       + _fwd(os.path.join(self._tmp, "no-such-gpg")) + "\n")
+        self.gitconfig(
+            "[gpg]\n\tprogram = " + _fwd(os.path.join(self._tmp, "no-such-gpg")) + "\n"
+        )
         code, out, err = self.cli("init")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(core_mod.repo_ready())
 
     def test_commit_signing_in_your_config_does_not_brick_the_repo(self):
-        self.gitconfig("[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n"
-                       "[gpg]\n\tprogram = "
-                       + _fwd(os.path.join(self._tmp, "no-such-gpg")) + "\n")
+        self.gitconfig(
+            "[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n"
+            "[gpg]\n\tprogram = " + _fwd(os.path.join(self._tmp, "no-such-gpg")) + "\n"
+        )
         code, out, err = self.cli("init")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(core_mod.repo_ready())
         write(os.path.join(self.proj, "CLAUDE.md"), "changed\n")
         code, out, err = self.cli("snap", "-m", "second")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual([s["message"] for s in self.log()],
-                         ["second", "initial snapshot"])
+        self.assertEqual(
+            [s["message"] for s in self.log()], ["second", "initial snapshot"]
+        )
 
     def _rejecting_hooks(self, directory):
         marker = os.path.join(self._tmp, "hook-ran")
-        for name in ("pre-commit", "commit-msg", "post-commit",
-                     "reference-transaction", "pre-auto-gc"):
-            script(os.path.join(directory, name),
-                   f"echo {name} >> '{marker}'\nexit 1\n")
+        for name in (
+            "pre-commit",
+            "commit-msg",
+            "post-commit",
+            "reference-transaction",
+            "pre-auto-gc",
+        ):
+            script(
+                os.path.join(directory, name), f"echo {name} >> '{marker}'\nexit 1\n"
+            )
         return marker
 
     def _init_and_snap_with_hooks_around(self, marker):
@@ -839,8 +943,9 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
     @unittest.skipIf(os.name == "nt", "shell-script hook")
     def test_an_fsmonitor_in_your_config_is_not_started(self):
         marker = os.path.join(self._tmp, "fsmonitor-ran")
-        mon = script(os.path.join(self._tmp, "fsmon"),
-                     f"echo ran >> '{marker}'\nprintf '\\0'\n")
+        mon = script(
+            os.path.join(self._tmp, "fsmon"), f"echo ran >> '{marker}'\nprintf '\\0'\n"
+        )
         self.gitconfig(f"[core]\n\tfsmonitor = {_fwd(mon)}\n")
         self.assertEqual(self.cli("init")[0], 0)
         write(os.path.join(self.proj, "CLAUDE.md"), "changed\n")
@@ -858,8 +963,7 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         code, out, err = self.cli("init")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(core_mod.repo_ready())
-        self.assertEqual([s["message"] for s in self.log()],
-                         ["initial snapshot"])
+        self.assertEqual([s["message"] for s in self.log()], ["initial snapshot"])
 
     def test_snap_finishes_a_repo_without_its_first_commit_by_itself(self):
         os.makedirs(core_mod.REPO_DIR)
@@ -875,24 +979,36 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
         write(os.path.join(dotfiles, ".bashrc"), "# mine\n")
         plain_git(dotfiles, "init", "-q")
         plain_git(dotfiles, "add", ".bashrc")
-        plain_git(dotfiles, "-c", "user.name=u", "-c", "user.email=u@u",
-                  "commit", "-q", "-m", "dotfiles")
-        os.makedirs(os.path.join(core_mod.REPO_DIR, ".git"))   # empty
+        plain_git(
+            dotfiles,
+            "-c",
+            "user.name=u",
+            "-c",
+            "user.email=u@u",
+            "commit",
+            "-q",
+            "-m",
+            "dotfiles",
+        )
+        os.makedirs(os.path.join(core_mod.REPO_DIR, ".git"))  # empty
         for argv in (("snap",), ("init",)):
             code, out, err = self.cli(*argv)
             self.assertEqual(code, 2, out + err)
             self.assertIn("error:", err)
             self.assertIn("snapshots", err)
             self.assertNotIn("Traceback", err)
-        self.assertEqual(plain_git(dotfiles, "rev-list", "--count",
-                                   "--all").strip(), "1")
+        self.assertEqual(
+            plain_git(dotfiles, "rev-list", "--count", "--all").strip(), "1"
+        )
         self.assertEqual(plain_git(dotfiles, "ls-files").split(), [".bashrc"])
-        self.assertEqual(plain_git(dotfiles, "diff", "--cached",
-                                   "--name-only").strip(), "")
+        self.assertEqual(
+            plain_git(dotfiles, "diff", "--cached", "--name-only").strip(), ""
+        )
 
     def test_your_diff_settings_do_not_change_what_diff_prints(self):
-        self.gitconfig("[color]\n\tui = always\n[diff]\n\tnoprefix = true\n"
-                       "\tcontext = 0\n")
+        self.gitconfig(
+            "[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tcontext = 0\n"
+        )
         self.assertEqual(self.cli("init")[0], 0)
         write(os.path.join(self.proj, "CLAUDE.md"), "# Project\n\nshort\n")
         self.assertEqual(self.cli("snap", "-m", "v2")[0], 0)
@@ -905,8 +1021,10 @@ class TestGitEnvironmentCannotRedirectOrBreakUs(Base):
     @unittest.skipIf(os.name == "nt", "shell-script diff driver")
     def test_an_external_diff_tool_is_not_used(self):
         marker = os.path.join(self._tmp, "extdiff-ran")
-        ext = script(os.path.join(self._tmp, "extdiff"),
-                     f"echo ran >> '{marker}'\necho EXTERNAL\n")
+        ext = script(
+            os.path.join(self._tmp, "extdiff"),
+            f"echo ran >> '{marker}'\necho EXTERNAL\n",
+        )
         self.gitconfig(f"[diff]\n\texternal = {_fwd(ext)}\n")
         self.assertEqual(self.cli("init")[0], 0)
         write(os.path.join(self.proj, "CLAUDE.md"), "# Project\n\nshort\n")
@@ -931,14 +1049,12 @@ class TestRestoreKeepsTheExecutableBit(Base):
         write(hook, "#!/bin/sh\necho hi\n")
         os.chmod(hook, 0o755)
         self.assertEqual(self.cli("init")[0], 0)
-        self.assertEqual(
-            core_mod._tree_blobs("HEAD")[".claude/hooks/pre.sh"], "100755")
+        self.assertEqual(core_mod._tree_blobs("HEAD")[".claude/hooks/pre.sh"], "100755")
         write(os.path.join(self.proj, ".claude", "x.md"), "b\n")
         self.assertEqual(self.cli("snap", "-m", "v2")[0], 0)
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude",
-                                                     "x.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude", "x.md")))
         self.assertTrue(self._exec(hook), "undo dropped the execute bit")
         self.assertEqual(slurp(hook), b"#!/bin/sh\necho hi\n")
 
@@ -947,8 +1063,7 @@ class TestRestoreKeepsTheExecutableBit(Base):
         write(plain, "notes\n")
         os.chmod(plain, 0o644)
         self.assertEqual(self.cli("init")[0], 0)
-        self.assertEqual(
-            core_mod._tree_blobs("HEAD")[".claude/notes.md"], "100644")
+        self.assertEqual(core_mod._tree_blobs("HEAD")[".claude/notes.md"], "100644")
         write(os.path.join(self.proj, ".claude", "x.md"), "b\n")
         self.assertEqual(self.cli("snap", "-m", "v2")[0], 0)
         self.assertEqual(self.cli("undo")[0], 0)
@@ -1019,8 +1134,7 @@ class TestTrashPruning(Base):
         mine = self._entry(f"mine.{now - 9999}", 1_000_000_000)
         self._entry(f"a.{now - 1}", 1_000_000_000)
         self._entry(f"b.{now - 2}", 1_000_000_000)
-        removed = core_mod.prune_trash(core_mod.TRASH_DIR, keep=1,
-                                       protect=[mine])
+        removed = core_mod.prune_trash(core_mod.TRASH_DIR, keep=1, protect=[mine])
         self.assertTrue(os.path.exists(mine))
         self.assertEqual(len(removed), 1)
 
@@ -1039,8 +1153,10 @@ class TestTrashPruning(Base):
         self.assertEqual(code, 0, out + err)
         kept = [n for n in self.trash_entries() if n.startswith(".claude.")]
         self.assertEqual(len(kept), 1, self.trash_entries())
-        self.assertEqual(slurp(os.path.join(core_mod.TRASH_DIR, kept[0],
-                                            "precious.md")), b"only copy\n")
+        self.assertEqual(
+            slurp(os.path.join(core_mod.TRASH_DIR, kept[0], "precious.md")),
+            b"only copy\n",
+        )
         self.assertEqual(len(self.trash_entries()), core_mod.TRASH_KEEP)
 
 
@@ -1061,6 +1177,7 @@ class TestRestoreSurvivesAMoveThatFails(Base):
             if ap == victim:
                 raise PermissionError(13, "Permission denied", ap)
             return real(ap, trash_dir)
+
         return mock.patch.object(core_mod, "_move_to_trash", move)
 
     def test_a_file_that_cannot_be_swept_is_reported_and_the_rest_restored(self):
@@ -1074,7 +1191,7 @@ class TestRestoreSurvivesAMoveThatFails(Base):
         self.assertIn("skipped AGENTS.md", out)
         self.assertIn("trash", out)
         self.assertNotIn("Traceback", out + err)
-        self.assertEqual(slurp(agents), b"agents\n")          # untouched
+        self.assertEqual(slurp(agents), b"agents\n")  # untouched
         self.assertEqual(slurp(self.claude), b"# Project\n\nBe helpful.\n")
 
     def test_a_directory_that_cannot_be_trashed_is_left_as_it_was(self):
@@ -1087,8 +1204,9 @@ class TestRestoreSurvivesAMoveThatFails(Base):
         self.assertIn("skipped .claude", out)
         self.assertEqual(slurp(os.path.join(self.dot, "extra.md")), b"extra\n")
         self.assertEqual(slurp(self.claude), b"# Project\n\nBe helpful.\n")
-        self.assertEqual([n for n in os.listdir(self.proj)
-                          if n.startswith(".steward-restore")], [])
+        self.assertEqual(
+            [n for n in os.listdir(self.proj) if n.startswith(".steward-restore")], []
+        )
 
     def test_a_swap_that_fails_after_the_move_puts_the_directory_back(self):
         write(os.path.join(self.dot, "extra.md"), "extra\n")
@@ -1109,9 +1227,11 @@ class TestRestoreSurvivesAMoveThatFails(Base):
         self.assertIn("skipped .claude", out)
         self.assertNotIn("Traceback", out + err)
         self.assertEqual(slurp(os.path.join(self.dot, "extra.md")), b"extra\n")
-        self.assertEqual([n for n in self.trash_entries()
-                          if n.startswith(".claude.")], [],
-                         "the old directory must not be left in the trash")
+        self.assertEqual(
+            [n for n in self.trash_entries() if n.startswith(".claude.")],
+            [],
+            "the old directory must not be left in the trash",
+        )
 
 
 class TestOddCharactersDoNotBreakTheSnapshotLists(Base):
@@ -1121,8 +1241,7 @@ class TestOddCharactersDoNotBreakTheSnapshotLists(Base):
     file name with one (or a quote, a backslash, a newline) mis-parsed the
     tree listings."""
 
-    SEPARATORS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d",
-                  "\x1e")
+    SEPARATORS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e")
 
     def test_a_message_with_a_line_separator_does_not_break_log_or_undo(self):
         self.assertEqual(self.cli("init")[0], 0)
@@ -1136,12 +1255,14 @@ class TestOddCharactersDoNotBreakTheSnapshotLists(Base):
         self.assertEqual(len(self.log()), len(self.SEPARATORS) + 1)
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         f"v{len(self.SEPARATORS) - 2}\n".encode())
+        self.assertEqual(
+            slurp(os.path.join(self.proj, "CLAUDE.md")),
+            f"v{len(self.SEPARATORS) - 2}\n".encode(),
+        )
 
     def _odd_names(self):
         names = ["a\u2028b.md", "c\u2029d.md", "e\x85f.md"]
-        if os.name != "nt":      # not valid in Windows file names
+        if os.name != "nt":  # not valid in Windows file names
             names += ['q"uote.md', "back\\slash.md", "new\nline.md"]
         return names
 
@@ -1155,7 +1276,7 @@ class TestOddCharactersDoNotBreakTheSnapshotLists(Base):
         for n in names:
             self.assertIn(os.path.join(self.proj, ".claude", n), tree, n)
         self.assertEqual(core_mod.current_position(self.log(), self.proj), 0)
-        for n in names:     # the shrink guard names them exactly, too
+        for n in names:  # the shrink guard names them exactly, too
             write(os.path.join(self.proj, ".claude", n), "x")
         code, out, err = self.cli("snap", "-m", "shrunk")
         self.assertEqual(code, 0, err)
@@ -1164,16 +1285,18 @@ class TestOddCharactersDoNotBreakTheSnapshotLists(Base):
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
         for n in names:
-            self.assertEqual(slurp(os.path.join(self.proj, ".claude", n)),
-                             b"x" * 100, n)
+            self.assertEqual(
+                slurp(os.path.join(self.proj, ".claude", n)), b"x" * 100, n
+            )
 
     def test_the_memory_dir_of_a_repo_whose_path_has_a_separator_is_found(self):
         repo = os.path.join(self._tmp, "re\u2028po")
         sub = os.path.join(repo, "sub")
         os.makedirs(sub)
         plain_git(repo, "init", "-q")
-        mem = os.path.join(self._home, ".claude", "projects",
-                           core_mod._project_slug(repo), "memory")
+        mem = os.path.join(
+            self._home, ".claude", "projects", core_mod._project_slug(repo), "memory"
+        )
         os.makedirs(mem)
         self.assertEqual(core_mod.auto_memory_dir(sub), mem)
 
@@ -1213,8 +1336,10 @@ class TestDiffShowsEveryChangedLine(Base):
         self.assertIn("+rewritten", lines)
         self.assertIn('+{"x": 2}', lines)
         self.assertIn('-{"x": 1}', lines)
-        self.assertEqual([ln for ln in lines if ln[:1] in "+-"
-                          and ln.startswith(("--- ", "+++ "))], [])
+        self.assertEqual(
+            [ln for ln in lines if ln[:1] in "+-" and ln.startswith(("--- ", "+++ "))],
+            [],
+        )
 
     def test_a_line_separator_inside_a_line_does_not_split_it(self):
         self.assertEqual(self.cli("init")[0], 0)
@@ -1253,8 +1378,7 @@ class TestDiffShowsEveryChangedLine(Base):
         self.assertEqual(self.cli("snap", "-m", "v2")[0], 0)
         lines = [ln for ln in self.diff_lines() if ln]
         self.assertEqual(len(lines), 202)  # header, 200 lines, cut note
-        self.assertEqual(lines[-1],
-                         "... 100 more changed line(s) not shown")
+        self.assertEqual(lines[-1], "... 100 more changed line(s) not shown")
 
 
 class TestNoTracebackForWhatTheSystemRefuses(Base):
@@ -1272,8 +1396,14 @@ class TestNoTracebackForWhatTheSystemRefuses(Base):
 
     def test_commands_that_write_report_a_one_line_error(self):
         self._block_state_dir()
-        for argv in (("init",), ("snap",), ("precompact",), ("undo",),
-                     ("restore", "abc1234"), ("watch", "--add", "NOTES.md")):
+        for argv in (
+            ("init",),
+            ("snap",),
+            ("precompact",),
+            ("undo",),
+            ("restore", "abc1234"),
+            ("watch", "--add", "NOTES.md"),
+        ):
             code, out, err = self.cli(*argv)
             self.assertEqual(code, 1, (argv, out, err))
             self.assertTrue(err.startswith("error: "), (argv, err))
@@ -1322,8 +1452,7 @@ class TestNoTracebackForWhatTheSystemRefuses(Base):
                 raise BrokenPipeError(32, "Broken pipe")
 
         err = io.StringIO()
-        with mock.patch.object(sys, "stdout", Gone()), \
-                redirect_stderr(err):
+        with mock.patch.object(sys, "stdout", Gone()), redirect_stderr(err):
             code = cli_mod.main(["--root", self.proj, "log"])
         self.assertEqual(code, 0)
         self.assertEqual(err.getvalue(), "")
@@ -1351,20 +1480,21 @@ class TestSpecialFilesAreSkippedNotRead(Base):
         os.mkfifo(os.path.join(self.dot, "events.fifo"))
         sock = os.path.join(self.dot, "agent.sock")
         import socket
+
         s = socket.socket(socket.AF_UNIX)
         self.addCleanup(s.close)
         try:
             s.bind(sock)
         except OSError:
-            sock = None        # path too long for AF_UNIX on this system
+            sock = None  # path too long for AF_UNIX on this system
         write(os.path.join(self.dot, "notes.md"), "notes\n")
-        for argv in (("log",), ("snap", "-m", "with a pipe"), ("diet",),
-                     ("diff",)):
+        for argv in (("log",), ("snap", "-m", "with a pipe"), ("diet",), ("diff",)):
             p = self.child(*argv)
             self.assertEqual(p.returncode, 0, (argv, p.stderr))
             self.assertNotIn(b"Traceback", p.stderr)
-        listed = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r",
-                               "--name-only", "HEAD")
+        listed = core_mod._git(
+            core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"
+        )
         self.assertIn("files/.claude/notes.md", listed)
         self.assertNotIn("fifo", listed)
         self.assertNotIn("sock", listed)
@@ -1376,11 +1506,11 @@ class TestSpecialFilesAreSkippedNotRead(Base):
         self.assertEqual(slurp(os.path.join(self.dot, "notes.md")), b"notes\n")
         # a snapshot cannot hold a pipe, so the swapped-out directory (with
         # the pipe in it) is what the trash keeps
-        kept = [n for n in os.listdir(core_mod.TRASH_DIR)
-                if n.startswith(".claude.")]
+        kept = [n for n in os.listdir(core_mod.TRASH_DIR) if n.startswith(".claude.")]
         self.assertEqual(len(kept), 1, kept)
-        self.assertTrue(os.path.exists(os.path.join(core_mod.TRASH_DIR, kept[0],
-                                                    "events.fifo")))
+        self.assertTrue(
+            os.path.exists(os.path.join(core_mod.TRASH_DIR, kept[0], "events.fifo"))
+        )
 
     def test_a_pipe_where_a_watched_file_belongs_is_never_written_to(self):
         self.assertEqual(self.cli("init")[0], 0)
@@ -1397,4 +1527,5 @@ class TestSpecialFilesAreSkippedNotRead(Base):
         self.assertIn("skipped " + listed[0], out)
         self.assertIn("not a regular file", out)
         import stat as stat_mod
+
         self.assertTrue(stat_mod.S_ISFIFO(os.lstat(self.claude).st_mode))

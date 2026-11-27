@@ -3,6 +3,7 @@ flush -- not as BrokenPipeError -- and fails a second time at interpreter
 exit (status 120) unless fd 1 was pointed at the null device first. These
 tests reproduce that on any OS. The real-pipe subprocess tests elsewhere in
 this suite are the proof on a real Windows machine."""
+
 from __future__ import annotations
 
 import errno
@@ -51,9 +52,11 @@ class TestPipeGoneHelper(unittest.TestCase):
 class TestWindowsClosedPipe(unittest.TestCase):
     def _call(self, windows: bool, exc: BaseException):
         gone: list[int] = []
-        with mock.patch.object(cli_mod, "_WINDOWS", windows), \
-                mock.patch.object(cli_mod, "_stdout_gone", lambda: gone.append(1)), \
-                mock.patch.object(sys, "stdout", _DeadPipe(exc)):
+        with (
+            mock.patch.object(cli_mod, "_WINDOWS", windows),
+            mock.patch.object(cli_mod, "_stdout_gone", lambda: gone.append(1)),
+            mock.patch.object(sys, "stdout", _DeadPipe(exc)),
+        ):
             with mock.patch.object(cli_mod, "cmd_log", lambda a: print("hello") or 0):
                 rc = cli_mod.main(["log"])
         return rc, gone
@@ -65,8 +68,10 @@ class TestWindowsClosedPipe(unittest.TestCase):
 
     def test_broken_pipe_and_epipe_are_quiet_everywhere(self):
         for windows in (False, True):
-            for exc in (BrokenPipeError(errno.EPIPE, "Broken pipe"),
-                        OSError(errno.EPIPE, "Broken pipe")):
+            for exc in (
+                BrokenPipeError(errno.EPIPE, "Broken pipe"),
+                OSError(errno.EPIPE, "Broken pipe"),
+            ):
                 rc, gone = self._call(windows, exc)
                 self.assertEqual((rc, gone), (0, [1]))
 
@@ -89,10 +94,12 @@ class TestWindowsClosedPipe(unittest.TestCase):
         """An OSError that is not "the reader went away" is an `error:` line
         and exit 1 - not a quiet exit 0, and not a traceback."""
         err = io.StringIO()
-        with mock.patch.object(cli_mod, "_WINDOWS", windows), \
-                mock.patch.object(cli_mod, "_stdout_gone", lambda: gone.append(1)), \
-                mock.patch.object(sys, "stdout", _DeadPipe(exc)), \
-                redirect_stderr(err):
+        with (
+            mock.patch.object(cli_mod, "_WINDOWS", windows),
+            mock.patch.object(cli_mod, "_stdout_gone", lambda: gone.append(1)),
+            mock.patch.object(sys, "stdout", _DeadPipe(exc)),
+            redirect_stderr(err),
+        ):
             with mock.patch.object(cli_mod, "cmd_log", lambda a: print("hello") or 0):
                 rc = cli_mod.main(["log"])
         return rc, err.getvalue()

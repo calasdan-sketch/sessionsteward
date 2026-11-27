@@ -64,9 +64,15 @@ AUTO_MEMORY = "~/.claude/projects/<project>/memory"
 
 # ~/.claude/CLAUDE.md is Claude Code's user-level memory; CLAUDE.local.md
 # is the per-project private memory file.
-USER_CLAUDE_MD = "~/.claude/CLAUDE.md"   # lives in CLAUDE_CONFIG_DIR if set
-DEFAULT_WATCH = ["CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md",
-                 USER_CLAUDE_MD, AUTO_MEMORY]
+USER_CLAUDE_MD = "~/.claude/CLAUDE.md"  # lives in CLAUDE_CONFIG_DIR if set
+DEFAULT_WATCH = [
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    ".claude",
+    "AGENTS.md",
+    USER_CLAUDE_MD,
+    AUTO_MEMORY,
+]
 
 # Loose objects in the snapshots repo above which a snapshot repacks it.
 REPACK_LOOSE = 500
@@ -74,8 +80,7 @@ REPACK_LOOSE = 500
 # Names skipped when walking watched directories (snap + watch daemon).
 # Transcripts and logs balloon the snapshots repo; they are never
 # snapshotted. `.git` is always skipped too.
-IGNORE_PATTERNS = ["*.log", "*transcript*", "__pycache__", ".git",
-                   "node_modules"]
+IGNORE_PATTERNS = ["*.log", "*transcript*", "__pycache__", ".git", "node_modules"]
 
 # Dependencies and build output are never your memory, and a virtualenv can
 # be hundreds of megabytes, so these directories are skipped too, wherever
@@ -87,10 +92,22 @@ IGNORE_PATTERNS = ["*.log", "*transcript*", "__pycache__", ".git",
 #     because `rules/build/` or `commands/dist/` is the user's own and must
 #     never be left out of a snapshot on the strength of its name alone.
 BUILD_OUTPUT_DIRS = ["dist", "build", "target"]
-BUILD_MANIFESTS = ["package.json", "pyproject.toml", "setup.py", "setup.cfg",
-                   "Cargo.toml", "pom.xml", "build.gradle",
-                   "build.gradle.kts", "build.sbt", "CMakeLists.txt",
-                   "Makefile", "meson.build", "go.mod", "tsconfig.json"]
+BUILD_MANIFESTS = [
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "Cargo.toml",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "CMakeLists.txt",
+    "Makefile",
+    "meson.build",
+    "go.mod",
+    "tsconfig.json",
+]
 
 # A file found INSIDE a watched directory that is bigger than this is not
 # snapshotted (`snap` says so); a file you named yourself is exempt.
@@ -116,7 +133,7 @@ _GIT_CONFIG = (
     ("core.longpaths", "true"),
     ("core.quotePath", "false"),
     ("core.fsmonitor", "false"),
-    ("core.hooksPath", "/dev/null"),   # git's own spelling of "no such dir"
+    ("core.hooksPath", "/dev/null"),  # git's own spelling of "no such dir"
     ("core.excludesFile", ""),
     ("commit.gpgsign", "false"),
     ("tag.gpgsign", "false"),
@@ -124,8 +141,7 @@ _GIT_CONFIG = (
     ("maintenance.auto", "false"),
     ("color.ui", "false"),
 )
-GIT = ["git"] + [arg for key, value in _GIT_CONFIG
-                 for arg in ("-c", f"{key}={value}")]
+GIT = ["git"] + [arg for key, value in _GIT_CONFIG for arg in ("-c", f"{key}={value}")]
 
 # GIT_* variables that only say WHICH config files git reads or where its
 # own programs live: your git is set up through them, so they are kept.
@@ -135,8 +151,9 @@ GIT = ["git"] + [arg for key, value in _GIT_CONFIG
 # them to its hooks and aliases), GIT_AUTHOR_* / GIT_COMMITTER_* would
 # stamp their identity and dates on our commits, and GIT_CONFIG_COUNT /
 # GIT_CONFIG_PARAMETERS would inject configuration.
-_GIT_ENV_KEEP = frozenset({"GIT_EXEC_PATH", "GIT_CONFIG_GLOBAL",
-                           "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"})
+_GIT_ENV_KEEP = frozenset(
+    {"GIT_EXEC_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
+)
 
 # Written to <repo>/.git/info/attributes (highest attribute precedence):
 # a global `* text=auto` attributes file, or a .gitattributes inside a
@@ -187,12 +204,13 @@ def _ignored_dir(parent: str, name: str) -> bool:
     if _ignored_name(name):
         return True
     full = os.path.join(parent, name)
-    if fnmatch.fnmatch(name, ".venv") \
-            or os.path.isfile(os.path.join(full, "pyvenv.cfg")):
+    if fnmatch.fnmatch(name, ".venv") or os.path.isfile(
+        os.path.join(full, "pyvenv.cfg")
+    ):
         return True
-    return (any(fnmatch.fnmatch(name, pat) for pat in BUILD_OUTPUT_DIRS)
-            and any(os.path.isfile(os.path.join(parent, m))
-                    for m in BUILD_MANIFESTS))
+    return any(fnmatch.fnmatch(name, pat) for pat in BUILD_OUTPUT_DIRS) and any(
+        os.path.isfile(os.path.join(parent, m)) for m in BUILD_MANIFESTS
+    )
 
 
 def max_file_bytes() -> int | None:
@@ -207,11 +225,11 @@ def max_file_bytes() -> int | None:
         megabytes = float(raw) if raw and raw.strip() else MAX_FILE_MB
     except ValueError:
         megabytes = MAX_FILE_MB
-    if not 0 <= megabytes < float("inf"):   # also false for nan
+    if not 0 <= megabytes < float("inf"):  # also false for nan
         megabytes = MAX_FILE_MB
     try:
         return int(megabytes * 1024 * 1024) or None
-    except OverflowError:   # the product is inf: bigger than any file
+    except OverflowError:  # the product is inf: bigger than any file
         return None
 
 
@@ -257,10 +275,15 @@ def _norm_root(root: str | None) -> str | None:
 # `git add -A` commits from). The OS drops it when the process dies, even
 # under `kill -9`, so there is no stale lock to clean up.
 
-LOCK_TIMEOUT = 30.0   # seconds to wait for another sessionsteward
-_LOCK_BUSY = {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK,
-              getattr(errno, "EDEADLOCK", errno.EDEADLK)}
-_held = threading.local()   # per thread: how deep the nested `locked()` is
+LOCK_TIMEOUT = 30.0  # seconds to wait for another sessionsteward
+_LOCK_BUSY = {
+    errno.EACCES,
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    errno.EDEADLK,
+    getattr(errno, "EDEADLOCK", errno.EDEADLK),
+}
+_held = threading.local()  # per thread: how deep the nested `locked()` is
 
 
 def lock_path() -> str:
@@ -304,14 +327,15 @@ def _try_lock(fd: int) -> bool:
             os.lseek(fd, 0, os.SEEK_SET)
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         else:
-            raise StewardError("this platform has no file locking "
-                               "(fcntl or msvcrt), so snapshots cannot be "
-                               "serialised safely")
+            raise StewardError(
+                "this platform has no file locking "
+                "(fcntl or msvcrt), so snapshots cannot be "
+                "serialised safely"
+            )
     except OSError as e:
         if e.errno in _LOCK_BUSY:
             return False
-        raise StewardError(f"cannot lock {lock_path()}: "
-                           f"{e.strerror or e}") from None
+        raise StewardError(f"cannot lock {lock_path()}: {e.strerror or e}") from None
     return True
 
 
@@ -350,7 +374,8 @@ def locked(timeout: float | None = None):
             if time.monotonic() >= deadline:
                 raise LockTimeoutError(
                     f"another sessionsteward is still working in {REPO_DIR} "
-                    f"(waited {wait:g}s for {path}); try again in a moment")
+                    f"(waited {wait:g}s for {path}); try again in a moment"
+                )
             time.sleep(0.02 + random.random() * 0.06)
         _held.depth = 1
         try:
@@ -366,8 +391,11 @@ def _git_env() -> dict[str, str]:
     """Your environment minus the GIT_* variables that would redirect or
     reconfigure our git calls (see _GIT_ENV_KEEP). Windows upper-cases
     variable names; the comparison does too."""
-    return {k: v for k, v in os.environ.items()
-            if not k.upper().startswith("GIT_") or k.upper() in _GIT_ENV_KEEP}
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.upper().startswith("GIT_") or k.upper() in _GIT_ENV_KEEP
+    }
 
 
 def _is_snapshots_repo(repo: str) -> bool:
@@ -387,15 +415,17 @@ def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProc
     if _is_snapshots_repo(repo):
         where += ["--git-dir", os.path.join(repo, ".git"), "--work-tree", repo]
     try:
-        return subprocess.run([*GIT, *where, *args], capture_output=True,
-                              timeout=60, env=_git_env(), **kw)
+        return subprocess.run(
+            [*GIT, *where, *args], capture_output=True, timeout=60, env=_git_env(), **kw
+        )
     except FileNotFoundError:
-        raise GitError("git not found - sessionsteward needs git on PATH "
-                       "(https://git-scm.com/downloads)") from None
+        raise GitError(
+            "git not found - sessionsteward needs git on PATH "
+            "(https://git-scm.com/downloads)"
+        ) from None
     except subprocess.TimeoutExpired:
-        raise GitError(f"git {' '.join(args)} did not finish within 60s") \
-            from None
-    except OSError as e:   # not executable, wrong format, out of processes
+        raise GitError(f"git {' '.join(args)} did not finish within 60s") from None
+    except OSError as e:  # not executable, wrong format, out of processes
         raise GitError(f"cannot run git: {e.strerror or e}") from None
 
 
@@ -405,8 +435,9 @@ def _git(repo: str, *args: str) -> str:
     p = _run_git(repo, args, encoding="utf-8", errors="surrogateescape")
     if p.returncode != 0:
         # one line: hook output and `error:` lines must stay greppable
-        raise GitError(f"git {' '.join(args)} failed: "
-                       f"{' '.join(p.stderr.split())[:200]}")
+        raise GitError(
+            f"git {' '.join(args)} failed: {' '.join(p.stderr.split())[:200]}"
+        )
     return p.stdout
 
 
@@ -418,17 +449,20 @@ def repo_ready() -> bool:
     would mean committing into something we do not understand."""
     if not os.path.isdir(os.path.join(REPO_DIR, ".git")):
         return False
-    p = _run_git(REPO_DIR, ("rev-parse", "--verify", "--quiet",
-                            "HEAD^{commit}"))
+    p = _run_git(REPO_DIR, ("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
     if p.returncode == 0:
         return True
     refs = _run_git(REPO_DIR, ("for-each-ref", "--count=1"))
     if refs.returncode == 0 and not refs.stdout.strip():
-        return False   # initialised, never committed to
-    detail = ' '.join((refs.stderr or p.stderr).decode(
-        "utf-8", "replace").split())[:160] or "its HEAD cannot be read"
-    raise GitError(f"the snapshots repo {REPO_DIR} cannot be used ({detail}); "
-                   f"nothing was changed - move it aside to start over")
+        return False  # initialised, never committed to
+    detail = (
+        " ".join((refs.stderr or p.stderr).decode("utf-8", "replace").split())[:160]
+        or "its HEAD cannot be read"
+    )
+    raise GitError(
+        f"the snapshots repo {REPO_DIR} cannot be used ({detail}); "
+        f"nothing was changed - move it aside to start over"
+    )
 
 
 def _ensure_attributes() -> None:
@@ -451,9 +485,8 @@ def init_repo() -> str:
         os.makedirs(REPO_DIR, exist_ok=True)
         if not os.path.isdir(os.path.join(REPO_DIR, ".git")):
             _git(REPO_DIR, "init", "-qb", "main")
-        if not repo_ready():   # new, or left without its first commit
-            _git(REPO_DIR, "config", "--local", "user.email",
-                 "sessionsteward@local")
+        if not repo_ready():  # new, or left without its first commit
+            _git(REPO_DIR, "config", "--local", "user.email", "sessionsteward@local")
             _git(REPO_DIR, "config", "--local", "user.name", "sessionsteward")
             _git(REPO_DIR, "commit", "-q", "--allow-empty", "-m", "init")
         _ensure_attributes()
@@ -471,7 +504,8 @@ def _config_text(raw: bytes) -> str:
         raise StewardError(
             f"watch config {CONFIG_PATH} is UTF-16 (what PowerShell 5's > "
             f"writes), not UTF-8; save it as UTF-8 (Set-Content -Encoding "
-            f"utf8) or delete it (it was left as is)")
+            f"utf8) or delete it (it was left as is)"
+        )
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError as e:
@@ -498,20 +532,24 @@ def load_config() -> dict:
     except ValueError as e:
         raise StewardError(
             f"watch config {CONFIG_PATH} is not valid JSON ({e}); fix it "
-            f"or delete it to start from the defaults (it was left as is)")
+            f"or delete it to start from the defaults (it was left as is)"
+        )
     if not isinstance(cfg, dict):
-        raise StewardError(f"watch config {CONFIG_PATH} must be a JSON "
-                           f"object (it was left as is)")
+        raise StewardError(
+            f"watch config {CONFIG_PATH} must be a JSON object (it was left as is)"
+        )
     for key in ("watch", "unwatch"):
         value = cfg.get(key)
         if value is None:
-            cfg.pop(key, None)   # null is the same as not set
-        elif not (isinstance(value, list)
-                  and all(isinstance(item, str) for item in value)):
+            cfg.pop(key, None)  # null is the same as not set
+        elif not (
+            isinstance(value, list) and all(isinstance(item, str) for item in value)
+        ):
             raise StewardError(
                 f'watch config {CONFIG_PATH}: "{key}" must be a list of '
                 f'paths such as ["NOTES.md"]; fix it or delete it (it was '
-                f'left as is)')
+                f"left as is)"
+            )
     return cfg
 
 
@@ -529,19 +567,16 @@ def watch_list(cfg: dict | None = None) -> list[str]:
     cfg = load_config() if cfg is None else cfg
     unwatch = {_plain_path(r) for r in cfg.get("unwatch") or []}
     out: list[str] = []
-    for rel in [*DEFAULT_WATCH,
-                *(_plain_path(r) for r in cfg.get("watch") or [])]:
+    for rel in [*DEFAULT_WATCH, *(_plain_path(r) for r in cfg.get("watch") or [])]:
         if rel not in unwatch and rel not in out:
             out.append(rel)
     return out
 
 
-def edit_watch_list(cfg: dict, add: list[str] = (),
-                    remove: list[str] = ()) -> dict:
+def edit_watch_list(cfg: dict, add: list[str] = (), remove: list[str] = ()) -> dict:
     """Apply `watch --add/--remove` to cfg in place and return it."""
     watch = cfg["watch"] = [_plain_path(r) for r in cfg.get("watch") or []]
-    unwatch = cfg["unwatch"] = [_plain_path(r)
-                                for r in cfg.get("unwatch") or []]
+    unwatch = cfg["unwatch"] = [_plain_path(r) for r in cfg.get("unwatch") or []]
     for rel in map(_plain_path, add):
         if rel in unwatch:
             unwatch.remove(rel)
@@ -560,8 +595,9 @@ def edit_watch_list(cfg: dict, add: list[str] = (),
 def _claude_config_dir() -> str:
     # normpath: expanduser("~/.claude") keeps the forward slash on Windows,
     # which would otherwise leak into every path built from it.
-    return os.path.normpath(os.environ.get("CLAUDE_CONFIG_DIR")
-                            or os.path.expanduser("~/.claude"))
+    return os.path.normpath(
+        os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    )
 
 
 def _project_slug(path: str) -> str:
@@ -585,9 +621,17 @@ def auto_memory_dir(project_root: str) -> str | None:
     root = _norm_root(project_root)
     candidates = []
     try:
-        p = _run_git(root, ("rev-parse", "--path-format=absolute",
-                            "--git-common-dir", "--show-toplevel"),
-                     encoding="utf-8", errors="surrogateescape")
+        p = _run_git(
+            root,
+            (
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--show-toplevel",
+            ),
+            encoding="utf-8",
+            errors="surrogateescape",
+        )
         if p.returncode == 0:
             # split on "\n" only: str.splitlines() also splits on U+2028 and
             # the like, which a directory name may contain
@@ -628,7 +672,7 @@ def _same_entry(a: str, b: str) -> bool:
     so a symlink is itself and not what it points at."""
     try:
         return os.path.samestat(os.lstat(a), os.lstat(b))
-    except (OSError, ValueError):   # ValueError: a NUL in a name
+    except (OSError, ValueError):  # ValueError: a NUL in a name
         return False
 
 
@@ -647,8 +691,7 @@ def _same_dir(a: str, b: str) -> bool:
     return os.path.normcase(a) == os.path.normcase(b) or _same_entry(a, b)
 
 
-def unwatchable_reason(abspath: str,
-                       project_root: str) -> tuple[str, str] | None:
+def unwatchable_reason(abspath: str, project_root: str) -> tuple[str, str] | None:
     """Why this path can never be a watch-list entry, as (what it is, what to
     do instead) - or None when it can. Four paths cannot be mirrored: the
     project root and your home directory (everything in them would be
@@ -662,24 +705,29 @@ def unwatchable_reason(abspath: str,
     home = os.path.abspath(os.path.expanduser("~"))
     inside_it = "name the files or folders in it that matter"
     repo = os.path.abspath(REPO_DIR)
-    stores = [os.path.normcase(p)
-              for p in dict.fromkeys((repo, _real(repo)))]
+    stores = [os.path.normcase(p) for p in dict.fromkeys((repo, _real(repo)))]
     for path in dict.fromkeys((abspath, _real(abspath))):
         if _same_dir(path, root):
-            return ("the project root itself",
-                    f"{inside_it}, for example `watch --add docs/plan.md`")
+            return (
+                "the project root itself",
+                f"{inside_it}, for example `watch --add docs/plan.md`",
+            )
         if _same_dir(path, home):
-            return ("your home directory itself",
-                    f"{inside_it}, for example `watch --add "
-                    f"~/.claude/settings.json`")
+            return (
+                "your home directory itself",
+                f"{inside_it}, for example `watch --add ~/.claude/settings.json`",
+            )
         if os.path.dirname(path) == path:
-            return ("the root of a drive",
-                    f"{inside_it}, for example `watch --add docs/plan.md`")
+            return (
+                "the root of a drive",
+                f"{inside_it}, for example `watch --add docs/plan.md`",
+            )
         here = os.path.normcase(path)
-        if any(_inside(store, here) or _inside(here, store)
-               for store in stores):
-            return ("where sessionsteward keeps its snapshots",
-                    "that folder is not something to protect")
+        if any(_inside(store, here) or _inside(here, store) for store in stores):
+            return (
+                "where sessionsteward keeps its snapshots",
+                "that folder is not something to protect",
+            )
     return None
 
 
@@ -691,8 +739,7 @@ def check_watch_additions(entries, project_root: str) -> None:
         path = _expand_watch_entry(entry, root)
         bad = unwatchable_reason(os.path.abspath(path), root) if path else None
         if bad:
-            raise StewardError(f"cannot watch '{entry}': it is {bad[0]}; "
-                               f"{bad[1]}")
+            raise StewardError(f"cannot watch '{entry}': it is {bad[0]}; {bad[1]}")
 
 
 def unwatchable_entries(project_root: str) -> list[tuple[str, str]]:
@@ -703,8 +750,7 @@ def unwatchable_entries(project_root: str) -> list[tuple[str, str]]:
     root = _norm_root(project_root)
     out = []
     for entry in watch_list():
-        path = (None if entry == AUTO_MEMORY
-                else _expand_watch_entry(entry, root))
+        path = None if entry == AUTO_MEMORY else _expand_watch_entry(entry, root)
         bad = unwatchable_reason(os.path.abspath(path), root) if path else None
         if bad:
             out.append((entry, bad[0]))
@@ -739,8 +785,9 @@ def _names_in(directory: str, cache: dict | None) -> list[str]:
     return names
 
 
-def _on_disk_spelling(path: str, project_root: str | None,
-                      listings: dict | None = None) -> str:
+def _on_disk_spelling(
+    path: str, project_root: str | None, listings: dict | None = None
+) -> str:
     """`path` with every name below its anchor spelled the way the file
     system spells it.
 
@@ -762,13 +809,12 @@ def _on_disk_spelling(path: str, project_root: str | None,
     path = os.path.abspath(path)
     anchor = None
     for base in (project_root, os.path.abspath(os.path.expanduser("~"))):
-        if base and _inside(path, base) and (anchor is None
-                                             or len(base) > len(anchor)):
+        if base and _inside(path, base) and (anchor is None or len(base) > len(anchor)):
             anchor = base
     if anchor is None:
         drive, tail = os.path.splitdrive(path)
         anchor = drive + tail[:1]
-    parts = [p for p in path[len(anchor):].split(os.sep) if p]
+    parts = [p for p in path[len(anchor) :].split(os.sep) if p]
     cur = anchor
     for i, part in enumerate(parts):
         here = os.path.join(cur, part)
@@ -778,24 +824,27 @@ def _on_disk_spelling(path: str, project_root: str | None,
         if part not in names:
             want = _fold(part)
             for name in names:
-                if (_fold(name) == want
-                        and _same_entry(os.path.join(cur, name), here)):
+                if _fold(name) == want and _same_entry(os.path.join(cur, name), here):
                     part = name
                     break
         cur = os.path.join(cur, part)
     return cur
 
 
-def _on_disk_files(manifest: dict, project_root: str | None,
-                   listings: dict | None = None) -> dict:
+def _on_disk_files(
+    manifest: dict, project_root: str | None, listings: dict | None = None
+) -> dict:
     """The manifest's {rel: abspath} with each abspath spelled as the file
     system spells it now. A snapshot taken by an older version holds the
     spelling the watch list used; compared with the live paths (which are
     spelled as on disk) it would look like another file."""
     files = manifest.get("files") or {}
-    return {rel: (_on_disk_spelling(ap, project_root, listings)
-                  if isinstance(ap, str) else ap)
-            for rel, ap in files.items()}
+    return {
+        rel: (
+            _on_disk_spelling(ap, project_root, listings) if isinstance(ap, str) else ap
+        )
+        for rel, ap in files.items()
+    }
 
 
 def _watched_entries(project_root: str) -> list[tuple[str, str]]:
@@ -827,7 +876,7 @@ def _watched_entries(project_root: str) -> list[tuple[str, str]]:
         if p and (os.path.isfile(p) or os.path.isdir(p)):
             ap = os.path.abspath(p)
             if unwatchable_reason(ap, root):
-                continue   # unwatchable_entries() is how the user hears of it
+                continue  # unwatchable_entries() is how the user hears of it
             ap = _on_disk_spelling(ap, root, listings)
             if ap in seen:
                 continue
@@ -859,8 +908,9 @@ def _in_scope(entry: str, manifest: dict) -> bool:
 
 def _scoped_paths(project_root: str, manifest: dict) -> list[str]:
     """The watched paths that exist now, limited to the snapshot's scope."""
-    return [ap for entry, ap in _watched_entries(project_root)
-            if _in_scope(entry, manifest)]
+    return [
+        ap for entry, ap in _watched_entries(project_root) if _in_scope(entry, manifest)
+    ]
 
 
 def _inside(path: str, parent: str) -> bool:
@@ -897,9 +947,11 @@ def _rel(abspath: str, project_root: str) -> str:
     project_root = _norm_root(project_root)
     home = os.path.abspath(os.path.expanduser("~"))
     if abspath == project_root or abspath == home:
-        raise StewardError(f"cannot watch {abspath}: it is the project root "
-                           f"or your home directory itself (drop the entry "
-                           f"with `sessionsteward watch --remove <entry>`)")
+        raise StewardError(
+            f"cannot watch {abspath}: it is the project root "
+            f"or your home directory itself (drop the entry "
+            f"with `sessionsteward watch --remove <entry>`)"
+        )
     if _inside(abspath, project_root):
         rel = os.path.relpath(abspath, project_root)
     elif _inside(abspath, home):
@@ -913,13 +965,13 @@ def display_rel(rel: str) -> str:
     """A snapshot rel as the user knows the path: CLAUDE.md, ~/.claude/…,
     /abs/… or D:/…"""
     if rel.startswith("__home/"):
-        return "~/" + rel[len("__home/"):]
+        return "~/" + rel[len("__home/") :]
     if rel.startswith("__abs/"):
-        rest = rel[len("__abs/"):]
+        rest = rel[len("__abs/") :]
         if rest.startswith("root/"):
-            return "/" + rest[len("root/"):]
+            return "/" + rest[len("root/") :]
         if rest.startswith("UNC/"):
-            return "//" + rest[len("UNC/"):]
+            return "//" + rest[len("UNC/") :]
         drive, _, tail = rest.partition("/")
         return f"{drive}:/{tail}"
     return rel
@@ -931,8 +983,7 @@ def _mirror_path(files_dir: str, rel: str) -> str:
     repo is removed or written before this check passes."""
     parts = rel.split("/")
     if not rel or rel.startswith("/") or any(p in ("", ".", "..") for p in parts):
-        raise StewardError(f"refusing to mirror {rel!r}: not a plain "
-                           f"relative path")
+        raise StewardError(f"refusing to mirror {rel!r}: not a plain relative path")
     dest = os.path.join(files_dir, *parts)
     base = os.path.realpath(files_dir)
     real = os.path.realpath(dest)
@@ -941,8 +992,9 @@ def _mirror_path(files_dir: str, rel: str) -> str:
     except ValueError:  # different drives on Windows
         ok = False
     if not ok:
-        raise StewardError(f"refusing to mirror {rel!r}: {dest} is outside "
-                           f"the snapshots repo")
+        raise StewardError(
+            f"refusing to mirror {rel!r}: {dest} is outside the snapshots repo"
+        )
     return dest
 
 
@@ -958,6 +1010,7 @@ def _remove_mirror(path: str) -> None:
     """Remove a mirrored file or tree even if parts of it are read-only
     (a 0444 file, a 0555 dir, the Windows read-only attribute): make the
     offending path and its parent writable, then retry once."""
+
     def retry(func, p, _exc):
         _make_writable(p)
         _make_writable(os.path.dirname(p))
@@ -975,8 +1028,9 @@ def _remove_mirror(path: str) -> None:
             retry(os.unlink, path, None)
 
 
-def _not_copied(dirpath: str, names: list[str],
-                too_big: list | None = None) -> set[str]:
+def _not_copied(
+    dirpath: str, names: list[str], too_big: list | None = None
+) -> set[str]:
     """copytree's ignore: the IGNORE_PATTERNS, the virtual environments and
     build output (_ignored_dir), everything that is not a regular file or a
     directory once links are followed - copying a named pipe blocks for ever
@@ -1056,6 +1110,7 @@ def _composed(name: str) -> str:
 # an executable rwx and any other file rw). POSIX only: Windows has no such
 # bits.
 
+
 def _default_go(mode: int) -> int:
     """The group and other bits git's own modes give a path of this kind:
     0755 for a folder or anything the owner can execute, else 0644."""
@@ -1101,13 +1156,16 @@ def _manifest_modes(manifest: dict) -> dict[str, int]:
     raw = manifest.get("modes")
     if os.name == "nt" or not isinstance(raw, dict):
         return {}
-    return {key: int(text, 8) & 0o077 for key, text in raw.items()
-            if isinstance(key, str) and isinstance(text, str)
-            and re.fullmatch(r"[0-7]{3,4}", text)}
+    return {
+        key: int(text, 8) & 0o077
+        for key, text in raw.items()
+        if isinstance(key, str)
+        and isinstance(text, str)
+        and re.fullmatch(r"[0-7]{3,4}", text)
+    }
 
 
-def _apply_modes(staged: str, live: str, rel: str,
-                 recorded: dict[str, int]) -> None:
+def _apply_modes(staged: str, live: str, rel: str, recorded: dict[str, int]) -> None:
     """Set the permission bits of the extracted copy of a watched folder
     (`staged`, about to replace `live`; `rel` is its path under files/):
     owner rwx on a folder or an executable, rw on any other file; group and
@@ -1130,7 +1188,7 @@ def _apply_modes(staged: str, live: str, rel: str,
             seen = os.lstat(os.path.join(live, *sub)).st_mode
             have = 0o077 if stat.S_ISLNK(seen) else seen & 0o077
         except OSError:
-            have = 0o077   # nothing lives there now: nothing to exceed
+            have = 0o077  # nothing lives there now: nothing to exceed
         new = (0o700 if default == 0o055 else 0o600) | (want & have)
         if new != stat.S_IMODE(mode):
             with contextlib.suppress(OSError):
@@ -1138,8 +1196,7 @@ def _apply_modes(staged: str, live: str, rel: str,
 
     fix(staged, [])
     for root, dirs, files in os.walk(staged):
-        here = [] if root == staged else os.path.relpath(
-            root, staged).split(os.sep)
+        here = [] if root == staged else os.path.relpath(root, staged).split(os.sep)
         for name in dirs + files:
             fix(os.path.join(root, name), here + [name])
 
@@ -1159,8 +1216,9 @@ def _narrow_to_recorded(path: str, rel: str, recorded: dict[str, int]) -> None:
         pass
 
 
-def _check_staged(files_dir: str, kinds: dict[str, str],
-                  entries: dict[str, str] | None = None) -> None:
+def _check_staged(
+    files_dir: str, kinds: dict[str, str], entries: dict[str, str] | None = None
+) -> None:
     """Refuse to commit a snapshot that lacks something it mirrored: every
     file under files/ (and every watched file) must be in the index, under
     the name the mirror gives it. `entries` maps a rel to the watch-list
@@ -1179,10 +1237,10 @@ def _check_staged(files_dir: str, kinds: dict[str, str],
         for name in names:
             full = os.path.join(root, name)
             mirrored.add(os.path.relpath(full, REPO_DIR).replace(os.sep, "/"))
-    mirrored.update(f"files/{rel}" for rel, kind in kinds.items()
-                    if kind == "file")
-    staged = {p for p in
-              _git(REPO_DIR, "ls-files", "-z", "--", "files").split("\0") if p}
+    mirrored.update(f"files/{rel}" for rel, kind in kinds.items() if kind == "file")
+    staged = {
+        p for p in _git(REPO_DIR, "ls-files", "-z", "--", "files").split("\0") if p
+    }
     missing = sorted(mirrored - staged)
     if missing:
         spare = collections.Counter(_composed(p) for p in staged - mirrored)
@@ -1195,16 +1253,19 @@ def _check_staged(files_dir: str, kinds: dict[str, str],
         missing = unmatched
     if missing:
         first = missing[0]
-        entry = (entries or {}).get(first[len("files/"):])
+        entry = (entries or {}).get(first[len("files/") :])
         remedy = ""
         if entry is not None:
-            remedy = (f"; the watch-list entry '{entry}' names it, and "
-                      f"`sessionsteward watch --remove {shell_word(entry)}` "
-                      f"drops that entry")
+            remedy = (
+                f"; the watch-list entry '{entry}' names it, and "
+                f"`sessionsteward watch --remove {shell_word(entry)}` "
+                f"drops that entry"
+            )
         raise StewardError(
             f"snapshot incomplete: git did not record {len(missing)} of the "
             f"mirrored file(s) (first: {first}) - nothing was committed"
-            f"{remedy}")
+            f"{remedy}"
+        )
 
 
 def snap(project_root: str, message: str) -> str:
@@ -1214,8 +1275,9 @@ def snap(project_root: str, message: str) -> str:
         return _snap(project_root, message)
 
 
-def snap_report(project_root: str, message: str,
-                failed: list | None = None) -> tuple[str, list]:
+def snap_report(
+    project_root: str, message: str, failed: list | None = None
+) -> tuple[str, list]:
     """snap(), plus the files it left out for being over max_file_bytes():
     (sha, [(path, size), ...]) in path order. `failed`, if given, collects
     (path, OSError) for watched entries that could not be copied (they are
@@ -1236,16 +1298,23 @@ def _mirror_entry(ap: str, dest: str, too_big: list | None) -> None:
     if os.path.isdir(ap):
         # Symlinks are followed: the mirror holds the content behind
         # them (restore() never writes it back through the link).
-        shutil.copytree(ap, dest, copy_function=_copy_content,
-                        ignore=functools.partial(_not_copied,
-                                                 too_big=too_big),
-                        dirs_exist_ok=True)
+        shutil.copytree(
+            ap,
+            dest,
+            copy_function=_copy_content,
+            ignore=functools.partial(_not_copied, too_big=too_big),
+            dirs_exist_ok=True,
+        )
     elif not os.path.lexists(dest):
         _copy_content(ap, dest)
 
 
-def _snap(project_root: str, message: str, too_big: list | None = None,
-          failed: list | None = None) -> str:
+def _snap(
+    project_root: str,
+    message: str,
+    too_big: list | None = None,
+    failed: list | None = None,
+) -> str:
     if not repo_ready():
         init_repo()
     _ensure_attributes()
@@ -1253,7 +1322,7 @@ def _snap(project_root: str, message: str, too_big: list | None = None,
     # Plan every mirror path first: nothing is removed or written until
     # all of them are known to sit inside files/.
     plan = []
-    entry_of = {}   # rel -> the watch-list entry it came from
+    entry_of = {}  # rel -> the watch-list entry it came from
     for entry, ap in _watched_entries(project_root):
         rel = _rel(ap, project_root)
         plan.append((rel, ap, _mirror_path(files_dir, rel)))
@@ -1262,8 +1331,7 @@ def _snap(project_root: str, message: str, too_big: list | None = None,
     # the tree is an empty directory only if it was one. (A file that git
     # silently skipped used to look exactly like that, and `undo` then
     # turned the live file into an empty directory.)
-    kinds = {rel: ("dir" if os.path.isdir(ap) else "file")
-             for rel, ap, _ in plan}
+    kinds = {rel: ("dir" if os.path.isdir(ap) else "file") for rel, ap, _ in plan}
     # files/ holds exactly this snapshot's files: stale mirrors of other
     # projects (the repo is shared) would otherwise ride along in every
     # commit and show up in `diff`.
@@ -1293,24 +1361,28 @@ def _snap(project_root: str, message: str, too_big: list | None = None,
         # watch list names itself was copied above whatever its size - it is
         # in the snapshot, and `undo` brings it back - so it is not "left
         # out" (the walk skipped it first; that is all this list recorded).
-        named = {os.path.normcase(ap) for rel, ap, _ in plan
-                 if kinds[rel] == "file"}
-        too_big[:] = [(path, size) for path, size in too_big
-                      if os.path.normcase(path) not in named]
+        named = {os.path.normcase(ap) for rel, ap, _ in plan if kinds[rel] == "file"}
+        too_big[:] = [
+            (path, size)
+            for path, size in too_big
+            if os.path.normcase(path) not in named
+        ]
     # No timestamp in the manifest: identical content must produce an
     # identical tree so the re-snap below is skipped. (It used to carry
     # "at"; two hooks snapping the same clobbered state seconds apart
     # made two commits, and `undo` then stepped back to the clobbered one.)
     # "watch" records the effective watch list, so a restore knows which
     # paths were in this snapshot's scope (see _in_scope).
-    document = {"project_root": _norm_root(project_root),
-                "files": manifest, "kinds": kinds}
+    document = {
+        "project_root": _norm_root(project_root),
+        "files": manifest,
+        "kinds": kinds,
+    }
     modes = _recorded_modes(plan)
     if modes:
         document["modes"] = modes
     document["watch"] = watch_list()
-    with open(os.path.join(REPO_DIR, "manifest.json"), "w",
-              encoding="utf-8") as f:
+    with open(os.path.join(REPO_DIR, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(document, f, indent=2)
     # The index is rebuilt from the mirror on every snapshot, never updated
     # in place. On a case-insensitive file system (Windows, macOS) git sees
@@ -1337,8 +1409,7 @@ def _snap(project_root: str, message: str, too_big: list | None = None,
     tree = _git(REPO_DIR, "write-tree").strip()
     newest = log(1, project_root=project_root)
     if newest:
-        prev = _git(REPO_DIR, "rev-parse",
-                    f"{newest[0]['sha']}^{{tree}}").strip()
+        prev = _git(REPO_DIR, "rev-parse", f"{newest[0]['sha']}^{{tree}}").strip()
         if prev == tree:
             return newest[0]["sha"]
     _git(REPO_DIR, "commit", "-q", "-m", message)
@@ -1352,8 +1423,7 @@ def _maybe_repack() -> None:
     the foreground. History is kept."""
     for line in _git(REPO_DIR, "count-objects", "-v").splitlines():
         key, _, value = line.partition(":")
-        if (key == "count" and value.strip().isdigit()
-                and int(value) > REPACK_LOOSE):
+        if key == "count" and value.strip().isdigit() and int(value) > REPACK_LOOSE:
             _git(REPO_DIR, "repack", "-d", "-q")
             return
 
@@ -1373,11 +1443,16 @@ def _manifests_at(shas: list[str], strict: bool = False) -> dict[str, dict]:
     - unless strict, which raises StewardError."""
     if not shas:
         return {}
-    p = _run_git(REPO_DIR, ("cat-file", "--batch"),
-                 input="".join(f"{s}:manifest.json\n" for s in shas).encode())
+    p = _run_git(
+        REPO_DIR,
+        ("cat-file", "--batch"),
+        input="".join(f"{s}:manifest.json\n" for s in shas).encode(),
+    )
     if p.returncode != 0:
-        raise GitError(f"git cat-file --batch failed: "
-                       f"{p.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        raise GitError(
+            f"git cat-file --batch failed: "
+            f"{p.stderr.decode('utf-8', 'replace').strip()[:200]}"
+        )
     out, data, pos = {}, p.stdout, 0
     for sha in shas:
         nl = data.index(b"\n", pos)
@@ -1387,22 +1462,24 @@ def _manifests_at(shas: list[str], strict: bool = False) -> dict[str, dict]:
             out[sha] = {}
             continue
         size = int(header[2])
-        raw = data[pos:pos + size]
+        raw = data[pos : pos + size]
         pos += size + 1
         try:
             out[sha] = json.loads(raw.decode("utf-8", "surrogateescape"))
         except ValueError as e:
             if strict:
-                raise StewardError(f"snapshot {sha[:7]} has a corrupt "
-                                   f"manifest.json ({e})") from None
+                raise StewardError(
+                    f"snapshot {sha[:7]} has a corrupt manifest.json ({e})"
+                ) from None
             out[sha] = {}
     return out
 
 
 def _manifest_at(sha: str, strict: bool = False) -> dict:
     try:
-        full = _git(REPO_DIR, "rev-parse", "--verify", "--quiet",
-                    f"{sha}^{{commit}}").strip()
+        full = _git(
+            REPO_DIR, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"
+        ).strip()
     except GitError:
         return {}
     return _manifests_at([full], strict).get(full, {})
@@ -1425,7 +1502,7 @@ def log(limit: int = 20, project_root: str | None = None) -> list[dict]:
     out = _git(REPO_DIR, *args)
     want = _norm_root(project_root)
     fields = out.split("\0")
-    rows = [fields[i:i + 3] for i in range(0, len(fields) - 2, 3)]
+    rows = [fields[i : i + 3] for i in range(0, len(fields) - 2, 3)]
     manifests = _manifests_at([r[0] for r in rows]) if want else {}
     snaps = []
     for sha, date, msg in rows:
@@ -1484,8 +1561,9 @@ def _trashed_at(name: str, path: str) -> tuple[float, int]:
         return 0.0, 0
 
 
-def prune_trash(trash_dir: str, keep: int | None = None,
-                protect: tuple[str, ...] | list[str] = ()) -> list[str]:
+def prune_trash(
+    trash_dir: str, keep: int | None = None, protect: tuple[str, ...] | list[str] = ()
+) -> list[str]:
     """Delete all but the newest `keep` (default TRASH_KEEP) trash
     entries, newest = trashed last. Entries named in `protect` (what the
     running restore has just put there) are never deleted. Returns the
@@ -1523,7 +1601,7 @@ def _tree_blobs(sha: str) -> dict[str, str]:
         meta, _, path = rec.partition("\t")
         parts = meta.split()
         if len(parts) >= 3 and parts[1] == "blob" and path.startswith("files/"):
-            blobs[path[len("files/"):]] = parts[0]
+            blobs[path[len("files/") :]] = parts[0]
     return blobs
 
 
@@ -1563,22 +1641,30 @@ def _snapshot_problems(sha: str, manifest: dict) -> list[str]:
         kind = kinds.get(rel)
         if kind == "file":
             if is_dir:
-                problems.append(f"{name} is recorded as a file but the "
-                                f"snapshot holds a directory there")
+                problems.append(
+                    f"{name} is recorded as a file but the "
+                    f"snapshot holds a directory there"
+                )
             elif not is_file:
-                problems.append(f"{name} is recorded as a file but the "
-                                f"snapshot has no content for it")
+                problems.append(
+                    f"{name} is recorded as a file but the "
+                    f"snapshot has no content for it"
+                )
         elif kind == "dir":
             if is_file:
-                problems.append(f"{name} is recorded as a directory but the "
-                                f"snapshot holds a file there")
+                problems.append(
+                    f"{name} is recorded as a directory but the "
+                    f"snapshot holds a file there"
+                )
         elif kind is not None:
             problems.append(f"{name} has an unknown type {kind!r}")
         elif not is_file and not is_dir and _has_live_content(ap):
-            problems.append(f"{name} has no content in the snapshot (taken "
-                            f"by an older version?) and restoring it would "
-                            f"replace the live {name} with an empty "
-                            f"directory")
+            problems.append(
+                f"{name} has no content in the snapshot (taken "
+                f"by an older version?) and restoring it would "
+                f"replace the live {name} with an empty "
+                f"directory"
+            )
     return problems
 
 
@@ -1594,12 +1680,14 @@ def check_restore(sha: str, project_root: str | None = None) -> dict:
     """
     manifest = _manifest_at(sha, strict=True)
     if not manifest:
-        p = _run_git(REPO_DIR, ("rev-parse", "--verify", "--quiet",
-                                f"{sha}^{{commit}}"))
+        p = _run_git(
+            REPO_DIR, ("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}")
+        )
         if p.returncode == 0:
             raise NothingToRestoreError(
                 f"nothing to restore - no snapshots yet "
-                f"(snapshot {sha[:7]} has no file manifest)")
+                f"(snapshot {sha[:7]} has no file manifest)"
+            )
         raise NothingToRestoreError(f"no such snapshot: {sha}")
     if project_root is not None:
         want = _norm_root(project_root)
@@ -1608,19 +1696,23 @@ def check_restore(sha: str, project_root: str | None = None) -> dict:
             raise CrossProjectError(
                 f"refusing cross-project restore: snapshot {sha[:7]} "
                 f"belongs to project {manifest.get('project_root')!r}, "
-                f"not the current project {want!r}")
+                f"not the current project {want!r}"
+            )
     problems = _snapshot_problems(sha, manifest)
     if problems:
         raise SnapshotDamagedError(
             f"refusing to restore snapshot {sha[:7]}: it is incomplete - "
-            + "; ".join(problems) + ". Nothing was changed; "
-            "`sessionsteward log` lists the other snapshots")
+            + "; ".join(problems)
+            + ". Nothing was changed; "
+            "`sessionsteward log` lists the other snapshots"
+        )
     return manifest
 
 
 # ---------------------------------------------------------------------------
 # Tree comparison: git blob ids, computed locally
 # ---------------------------------------------------------------------------
+
 
 def iter_files(paths: list[str]):
     """Yield every regular file under the watched paths (directories
@@ -1690,21 +1782,22 @@ def snapshot_tree(sha: str, manifest: dict | None = None) -> dict[str, str]:
     out = {}
     # each watched path under both spellings: git on a Mac composes a
     # pathspec itself, a git elsewhere does not
-    specs = sorted({f"files/{rel}" for rel in files}
-                   | {f"files/{_composed(rel)}" for rel in files})
+    specs = sorted(
+        {f"files/{rel}" for rel in files} | {f"files/{_composed(rel)}" for rel in files}
+    )
     listing = _git(REPO_DIR, "ls-tree", "-r", "-z", sha, "--", *specs)
-    for line in listing.split("\0"):   # -z: names arrive unquoted
+    for line in listing.split("\0"):  # -z: names arrive unquoted
         meta, _, path = line.partition("\t")
         parts = meta.split()
         if len(parts) < 3 or parts[1] != "blob":
             continue
-        rel = path[len("files/"):]
+        rel = path[len("files/") :]
         if rel in files:
             out[files[rel]] = parts[2]
             continue
         for key, ap in files.items():
             if rel.startswith(key + "/"):
-                sub = rel[len(key) + 1:].split("/")
+                sub = rel[len(key) + 1 :].split("/")
                 out[os.path.join(ap, *sub)] = parts[2]
                 break
         else:
@@ -1718,7 +1811,7 @@ def snapshot_tree(sha: str, manifest: dict | None = None) -> dict[str, str]:
                     out[ap] = parts[2]
                     break
                 if crel.startswith(ckey + "/"):
-                    sub = crel[len(ckey) + 1:].split("/")
+                    sub = crel[len(ckey) + 1 :].split("/")
                     out[os.path.join(ap, *sub)] = parts[2]
                     break
     return out
@@ -1743,15 +1836,15 @@ def _blob_algo(tree: dict[str, str]) -> str:
     return "sha256" if any(len(v) == 64 for v in tree.values()) else "sha1"
 
 
-def worktree_matches_snapshot(sha: str, project_root: str,
-                              manifest: dict | None = None) -> bool:
+def worktree_matches_snapshot(
+    sha: str, project_root: str, manifest: dict | None = None
+) -> bool:
     """True if the current watched files are byte-identical to the
     snapshot's recorded state (redo is possible without a pre-snap)."""
     manifest = _manifest_at(sha) if manifest is None else manifest
     if not manifest:
         return False
-    manifest = dict(manifest, files=_on_disk_files(
-        manifest, _norm_root(project_root)))
+    manifest = dict(manifest, files=_on_disk_files(manifest, _norm_root(project_root)))
     current = _scoped_paths(project_root, manifest)
     if set(manifest.get("files", {}).values()) != set(current):
         return False
@@ -1784,8 +1877,11 @@ def current_position(snaps: list[dict], project_root: str) -> int | None:
             live_all = live_tree([ap for _, ap in entries], _blob_algo(snap))
             if live_all is None:
                 return None
-        live = {fp: blob for fp, blob in live_all.items()
-                if any(_inside(fp, ap) for ap in current)}
+        live = {
+            fp: blob
+            for fp, blob in live_all.items()
+            if any(_inside(fp, ap) for ap in current)
+        }
         if _same_tree(live, snap):
             return i
     return None
@@ -1814,8 +1910,9 @@ def _links_under(top: str) -> list[str]:
     return links
 
 
-def _keep_links(live_dir: str, staged: str, snap_tree: dict[str, str],
-                algo: str) -> list[str]:
+def _keep_links(
+    live_dir: str, staged: str, snap_tree: dict[str, str], algo: str
+) -> list[str]:
     """Carry the symlinks of live_dir over into the staged restore copy.
 
     snap() mirrors the CONTENT behind a link, so the archive holds a real
@@ -1838,12 +1935,15 @@ def _keep_links(live_dir: str, staged: str, snap_tree: dict[str, str],
             _remove_mirror(target)
             os.rename(tmp_link, target)
         except OSError as e:  # e.g. no symlink privilege on Windows
-            lines.append(f"skipped {link}: is a symlink and could not be "
-                         f"kept ({e.strerror or e})")
+            lines.append(
+                f"skipped {link}: is a symlink and could not be "
+                f"kept ({e.strerror or e})"
+            )
             continue
         if not _live_matches(link, snap_tree, algo):
-            lines.append(f"skipped {link}: is a symlink (left untouched, "
-                         f"never written through)")
+            lines.append(
+                f"skipped {link}: is a symlink (left untouched, never written through)"
+            )
     return lines
 
 
@@ -1866,14 +1966,14 @@ def _unpack_folder(archive: bytes, prefix: str, dest: str) -> None:
             if member.name == prefix:
                 member.name = "."
             elif member.name.startswith(prefix + "/"):
-                member.name = member.name[len(prefix) + 1:]
+                member.name = member.name[len(prefix) + 1 :]
             else:
-                continue   # a folder around it, which the archive lists first
+                continue  # a folder around it, which the archive lists first
             parts = member.name.replace("\\", "/").split("/")
-            if (member.islnk() or ".." in parts
-                    or member.name.startswith(("/", "\\"))):
+            if member.islnk() or ".." in parts or member.name.startswith(("/", "\\")):
                 raise tarfile.ExtractError(
-                    f"unexpected entry {member.name!r} in the archive")
+                    f"unexpected entry {member.name!r} in the archive"
+                )
             members.append(member)
         if not members:
             raise tarfile.ReadError(f"nothing under {prefix} in the archive")
@@ -1883,8 +1983,9 @@ def _unpack_folder(archive: bytes, prefix: str, dest: str) -> None:
             tf.extractall(dest, members=members)
 
 
-def _swap_via_trash(ap: str, put_in_place, trash_dir: str,
-                    report: list[str], trashed: list[str]) -> bool:
+def _swap_via_trash(
+    ap: str, put_in_place, trash_dir: str, report: list[str], trashed: list[str]
+) -> bool:
     """Replace the live path ap: move it to the trash, then call
     put_in_place() to create the new one. Never leaves a watched path empty:
     if the move fails nothing was touched, and if putting the new one in
@@ -1895,8 +1996,10 @@ def _swap_via_trash(ap: str, put_in_place, trash_dir: str,
         try:
             dest = _move_to_trash(ap, trash_dir)
         except OSError as e:
-            report.append(f"skipped {ap}: could not move it to the trash "
-                          f"({e.strerror or e}) (left untouched)")
+            report.append(
+                f"skipped {ap}: could not move it to the trash "
+                f"({e.strerror or e}) (left untouched)"
+            )
             return False
         report.append(f"moved {ap} -> {dest}")
         trashed.append(dest)
@@ -1910,8 +2013,7 @@ def _swap_via_trash(ap: str, put_in_place, trash_dir: str,
         try:
             shutil.move(dest, ap)
         except OSError:
-            report.append(f"skipped {ap}: {why}; the previous version is "
-                          f"in {dest}")
+            report.append(f"skipped {ap}: {why}; the previous version is in {dest}")
             return False
         report.remove(f"moved {ap} -> {dest}")
         trashed.remove(dest)
@@ -1933,23 +2035,33 @@ def resolve_entries(paths: list[str], project_root: str, sha: str) -> set[str]:
     out = set()
     for path in paths:
         want = path.replace(os.sep, "/").rstrip("/")
-        target = os.path.normcase(os.path.abspath(os.path.join(
-            root, os.path.expanduser(path))))
-        hit = [rel for rel, ap in known.items()
-               if display_rel(rel) == want or rel == want
-               or os.path.normcase(os.path.abspath(ap)) == target]
+        target = os.path.normcase(
+            os.path.abspath(os.path.join(root, os.path.expanduser(path)))
+        )
+        hit = [
+            rel
+            for rel, ap in known.items()
+            if display_rel(rel) == want
+            or rel == want
+            or os.path.normcase(os.path.abspath(ap)) == target
+        ]
         if not hit:
             raise StewardError(
                 f"not a watched entry: {path} (watched entries, as `log` "
-                f"names them: " + ", ".join(sorted(map(display_rel, known)))
-                + "); nothing was changed")
+                f"names them: "
+                + ", ".join(sorted(map(display_rel, known)))
+                + "); nothing was changed"
+            )
         out.update(hit)
     return out
 
 
-def restore(sha: str, trash_dir: str | None = None,
-            project_root: str | None = None,
-            only: set[str] | None = None) -> list[str]:
+def restore(
+    sha: str,
+    trash_dir: str | None = None,
+    project_root: str | None = None,
+    only: set[str] | None = None,
+) -> list[str]:
     """Restore watched files from a snapshot, so that afterwards the
     watched files ARE the snapshot. Files that exist now but didn't in
     the snapshot are moved to trash instead of deleted — directories
@@ -1971,16 +2083,20 @@ def restore(sha: str, trash_dir: str | None = None,
         return _restore(sha, trash_dir, project_root, only)
 
 
-def _restore(sha: str, trash_dir: str | None,
-             project_root: str | None,
-             only: set[str] | None = None) -> list[str]:
+def _restore(
+    sha: str,
+    trash_dir: str | None,
+    project_root: str | None,
+    only: set[str] | None = None,
+) -> list[str]:
     manifest = check_restore(sha, project_root)
     _ensure_attributes()  # `git archive` below honours attributes
     restored = []
     trash_dir = trash_dir or TRASH_DIR
-    trashed: list[str] = []   # what this restore put in the trash
-    root = _norm_root(project_root if project_root is not None
-                      else manifest.get("project_root"))
+    trashed: list[str] = []  # what this restore put in the trash
+    root = _norm_root(
+        project_root if project_root is not None else manifest.get("project_root")
+    )
     # The live paths as the file system spells them now: a snapshot from an
     # older version holds the spelling of the watch list, and restoring
     # under that name would trash the file whose name differs in case only
@@ -1994,7 +2110,7 @@ def _restore(sha: str, trash_dir: str | None,
     # snapped that mess as pre-undo and stepped FORWARD onto the
     # clobbered snapshot — moving the user's file to trash on the way.)
     targets = set(files.values())
-    for entry, ap in (_watched_entries(root) if root else []):
+    for entry, ap in _watched_entries(root) if root else []:
         if ap in targets or not os.path.lexists(ap):
             continue
         try:
@@ -2004,21 +2120,22 @@ def _restore(sha: str, trash_dir: str | None,
         if rel in files or (only is not None and rel not in only):
             continue
         if not _in_scope(entry, manifest):
-            restored.append(f"kept {ap}: not watched when snapshot "
-                            f"{sha[:7]} was taken")
+            restored.append(f"kept {ap}: not watched when snapshot {sha[:7]} was taken")
             continue
         try:
             dest = _move_to_trash(ap, trash_dir)
         except OSError as e:
-            restored.append(f"skipped {ap}: could not move it to the trash "
-                            f"({e.strerror or e}) (left untouched)")
+            restored.append(
+                f"skipped {ap}: could not move it to the trash "
+                f"({e.strerror or e}) (left untouched)"
+            )
             continue
         restored.append(f"moved {ap} -> {dest}")
         trashed.append(dest)
     snap_tree = snapshot_tree(sha, manifest)
     algo = _blob_algo(snap_tree)
-    modes = _tree_blobs(sha)   # git file mode of every file in the snapshot
-    bits = _manifest_modes(manifest)   # group/other bits (see _apply_modes)
+    modes = _tree_blobs(sha)  # git file mode of every file in the snapshot
+    bits = _manifest_modes(manifest)  # group/other bits (see _apply_modes)
     for rel, ap in files.items():
         if only is not None and rel not in only:
             continue
@@ -2030,8 +2147,10 @@ def _restore(sha: str, trash_dir: str | None,
             if _live_matches(ap, snap_tree, algo):
                 restored.append(f"unchanged {ap}")
             else:
-                restored.append(f"skipped {ap}: is a symlink (left "
-                                f"untouched, never written through)")
+                restored.append(
+                    f"skipped {ap}: is a symlink (left "
+                    f"untouched, never written through)"
+                )
             continue
         if is_dir:
             if os.path.isdir(ap) and _live_matches(ap, snap_tree, algo):
@@ -2045,7 +2164,7 @@ def _restore(sha: str, trash_dir: str | None,
             os.makedirs(parent, exist_ok=True)
             tmp = tempfile.mkdtemp(prefix=".steward-restore-", dir=parent)
             try:
-                src = tmp   # the folder is unpacked AS tmp (_unpack_folder)
+                src = tmp  # the folder is unpacked AS tmp (_unpack_folder)
                 arch = _run_git(REPO_DIR, ("archive", sha, f"files/{rel}"))
                 why = "" if arch.returncode == 0 else " (git could not read it)"
                 if not why:
@@ -2054,8 +2173,10 @@ def _restore(sha: str, trash_dir: str | None,
                     except (tarfile.TarError, OSError) as e:
                         why = f" ({getattr(e, 'strerror', None) or e})"
                 if why:
-                    restored.append(f"skipped {ap}: could not extract "
-                                    f"snapshot {sha[:7]}{why} (left untouched)")
+                    restored.append(
+                        f"skipped {ap}: could not extract "
+                        f"snapshot {sha[:7]}{why} (left untouched)"
+                    )
                     continue
                 if os.path.isdir(ap):
                     restored.extend(_keep_links(ap, src, snap_tree, algo))
@@ -2063,18 +2184,20 @@ def _restore(sha: str, trash_dir: str | None,
                 # Never delete: the existing path (dir, file or link) goes
                 # to trash before the snapshot copy takes its place - and
                 # comes back if that fails.
-                if _swap_via_trash(ap, lambda: os.rename(src, ap), trash_dir,
-                                   restored, trashed):
+                if _swap_via_trash(
+                    ap, lambda: os.rename(src, ap), trash_dir, restored, trashed
+                ):
                     restored.append(ap)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
         elif data is not None:
-            if os.path.lexists(ap) and not (os.path.isfile(ap)
-                                            or os.path.isdir(ap)):
+            if os.path.lexists(ap) and not (os.path.isfile(ap) or os.path.isdir(ap)):
                 # opening a named pipe for writing waits for a reader
-                restored.append(f"skipped {ap}: is not a regular file (a "
-                                f"named pipe, socket or device; left "
-                                f"untouched)")
+                restored.append(
+                    f"skipped {ap}: is not a regular file (a "
+                    f"named pipe, socket or device; left "
+                    f"untouched)"
+                )
                 continue
             if os.path.isfile(ap):
                 try:
@@ -2085,6 +2208,7 @@ def _restore(sha: str, trash_dir: str | None,
                 if same:
                     restored.append(f"unchanged {ap}")
                     continue
+
             # One unwritable target (0444 / read-only attribute, or a dir
             # now sitting where the file was) must not abort the restore
             # half-way: report it and carry on with the rest.
@@ -2092,18 +2216,17 @@ def _restore(sha: str, trash_dir: str | None,
                 os.makedirs(os.path.dirname(ap), exist_ok=True)
                 with open(ap, "wb") as f:
                     f.write(data)
+
             if os.path.isdir(ap):
                 # a directory now sits where the snapshot has a file: it
                 # goes to the trash, never deleted
-                if not _swap_via_trash(ap, write_file, trash_dir, restored,
-                                       trashed):
+                if not _swap_via_trash(ap, write_file, trash_dir, restored, trashed):
                     continue
             else:
                 try:
                     write_file()
                 except OSError as e:
-                    restored.append(f"skipped {ap}: {e.strerror or e} "
-                                    f"(left untouched)")
+                    restored.append(f"skipped {ap}: {e.strerror or e} (left untouched)")
                     continue
             _set_executable(ap, modes.get(rel) == "100755")
             _narrow_to_recorded(ap, rel, bits)
@@ -2118,8 +2241,9 @@ def _restore(sha: str, trash_dir: str | None,
             if os.path.isdir(ap) and live_tree([ap], algo) == {}:
                 restored.append(f"unchanged {ap}")
                 continue
-            if _swap_via_trash(ap, lambda: os.makedirs(ap), trash_dir,
-                               restored, trashed):
+            if _swap_via_trash(
+                ap, lambda: os.makedirs(ap), trash_dir, restored, trashed
+            ):
                 _narrow_to_recorded(ap, rel, bits)
                 restored.append(ap)
     if trashed:
@@ -2141,12 +2265,20 @@ def _sizes(sha: str) -> dict[str, int]:
     if not rels:
         return {}
     out = {}
-    for line in _git(REPO_DIR, "ls-tree", "-r", "-l", "-z", sha, "--",
-                     *(f"files/{rel}" for rel in rels)).split("\0"):
+    for line in _git(
+        REPO_DIR,
+        "ls-tree",
+        "-r",
+        "-l",
+        "-z",
+        sha,
+        "--",
+        *(f"files/{rel}" for rel in rels),
+    ).split("\0"):
         meta, _, path = line.partition("\t")
         size = (meta.split() or [""])[-1]
         if size.isdigit():
-            out[path[len("files/"):]] = int(size)
+            out[path[len("files/") :]] = int(size)
     return out
 
 
@@ -2156,8 +2288,11 @@ def shrunk(sha: str, prev_sha: str, ratio: float = 0.5) -> list[tuple]:
     that disappeared altogether (new_size None).
     Returns [(rel, old_size, new_size)]."""
     old, new = _sizes(prev_sha), _sizes(sha)
-    hits = [(rel, old[rel], new[rel]) for rel in sorted(new)
-            if rel in old and new[rel] < old[rel] * (1 - ratio)]
+    hits = [
+        (rel, old[rel], new[rel])
+        for rel in sorted(new)
+        if rel in old and new[rel] < old[rel] * (1 - ratio)
+    ]
     hits += [(rel, old[rel], None) for rel in sorted(old) if rel not in new]
     return hits
 
@@ -2181,8 +2316,10 @@ def guard_lines(sha: str, prev_sha: str, hint: str | None = "undo") -> list[str]
         if n is None:
             lines.append(f"  ! guard: {name} deleted ({o} bytes){tail}")
         else:
-            lines.append(f"  ! guard: {name} shrank {o} -> {n} bytes "
-                         f"(-{100 - round(n * 100 / o)}%){tail}")
+            lines.append(
+                f"  ! guard: {name} shrank {o} -> {n} bytes "
+                f"(-{100 - round(n * 100 / o)}%){tail}"
+            )
     return lines
 
 
@@ -2191,9 +2328,17 @@ def diff(sha1: str, sha2: str) -> str:
     # codes hid every line from the +/- filter), no external diff tool or
     # textconv filter (their output is not a diff), and no rename detection
     # (a renamed file would show as "similarity index 100%" and no lines).
-    return _git(REPO_DIR, "diff", "--no-color", "--no-ext-diff",
-                "--no-textconv", "--no-renames", f"{sha1}..{sha2}", "--",
-                "files/")
+    return _git(
+        REPO_DIR,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        f"{sha1}..{sha2}",
+        "--",
+        "files/",
+    )
 
 
 def file_mtimes(paths: list[str]) -> dict[str, float]:
@@ -2209,6 +2354,7 @@ def file_mtimes(paths: list[str]) -> dict[str, float]:
 # ---------------------------------------------------------------------------
 # Claude Code hook wiring (`install-hooks`)
 # ---------------------------------------------------------------------------
+
 
 def _self_cmd() -> str:
     """Absolute, quoted `python -m sessionsteward` for hook shells.
@@ -2228,9 +2374,13 @@ HOOK_PRECOMPACT_CMD = f"{_self_cmd()} precompact --quiet"
 HOOK_SESSIONSTART_CMD = f'{_self_cmd()} snap --quiet -m "session start"'
 # The arguments each event's hook has when sessionsteward wrote it (the
 # first form is what versions before --quiet wrote; still recognised).
-_HOOK_ARGS = {"PreCompact": [["precompact"], ["precompact", "--quiet"]],
-              "SessionStart": [["snap", "-m", "session start"],
-                               ["snap", "--quiet", "-m", "session start"]]}
+_HOOK_ARGS = {
+    "PreCompact": [["precompact"], ["precompact", "--quiet"]],
+    "SessionStart": [
+        ["snap", "-m", "session start"],
+        ["snap", "--quiet", "-m", "session start"],
+    ],
+}
 
 
 def _is_ours(event: str, cmd) -> bool:
@@ -2247,11 +2397,15 @@ def _is_ours(event: str, cmd) -> bool:
         words = shlex.split(cmd)
     except ValueError:
         return False
-    return any(words == ["sessionsteward", *args]
-               or (len(words) == len(args) + 3
-                   and words[1:3] == ["-m", "sessionsteward"]
-                   and words[3:] == args)
-               for args in _HOOK_ARGS[event])
+    return any(
+        words == ["sessionsteward", *args]
+        or (
+            len(words) == len(args) + 3
+            and words[1:3] == ["-m", "sessionsteward"]
+            and words[3:] == args
+        )
+        for args in _HOOK_ARGS[event]
+    )
 
 
 def build_hooks_json() -> dict:
@@ -2259,14 +2413,16 @@ def build_hooks_json() -> dict:
     return {
         "hooks": {
             "PreCompact": [
-                {"matcher": "",
-                 "hooks": [{"type": "command",
-                            "command": HOOK_PRECOMPACT_CMD}]}
+                {
+                    "matcher": "",
+                    "hooks": [{"type": "command", "command": HOOK_PRECOMPACT_CMD}],
+                }
             ],
             "SessionStart": [
-                {"matcher": "",
-                 "hooks": [{"type": "command",
-                            "command": HOOK_SESSIONSTART_CMD}]}
+                {
+                    "matcher": "",
+                    "hooks": [{"type": "command", "command": HOOK_SESSIONSTART_CMD}],
+                }
             ],
         }
     }
@@ -2307,8 +2463,7 @@ def merge_hooks(settings: dict) -> dict:
         if existing is None:
             existing = hooks[event] = []
         elif not isinstance(existing, list):
-            raise SettingsError(f'"hooks.{event}" in the settings file is '
-                                f'not a list')
+            raise SettingsError(f'"hooks.{event}" in the settings file is not a list')
         cmd = entries[0]["hooks"][0]["command"]
         found = False
         for e in list(existing):
@@ -2339,21 +2494,24 @@ def _parse_settings(raw: bytes | None, path: str) -> dict:
     if raw is None:
         return {}
     try:
-        text = raw.decode("utf-8-sig")   # tolerates the BOM Windows tools add
+        text = raw.decode("utf-8-sig")  # tolerates the BOM Windows tools add
     except UnicodeDecodeError as e:
-        raise SettingsError(f"{path} is not valid UTF-8 ({e.reason} at byte "
-                            f"{e.start}); it was not modified") from None
+        raise SettingsError(
+            f"{path} is not valid UTF-8 ({e.reason} at byte "
+            f"{e.start}); it was not modified"
+        ) from None
     if not text.strip():
         return {}
     try:
         settings = json.loads(text)
     except ValueError as e:
-        raise SettingsError(f"{path} is not strict JSON ({e}) - comments "
-                            f"and trailing commas are not allowed; it was "
-                            f"not modified") from None
+        raise SettingsError(
+            f"{path} is not strict JSON ({e}) - comments "
+            f"and trailing commas are not allowed; it was "
+            f"not modified"
+        ) from None
     if not isinstance(settings, dict):
-        raise SettingsError(f"{path} does not hold a JSON object; it was "
-                            f"not modified")
+        raise SettingsError(f"{path} does not hold a JSON object; it was not modified")
     return settings
 
 
@@ -2371,13 +2529,15 @@ def remove_hooks(settings: dict) -> dict:
         if entries is None:
             continue
         if not isinstance(entries, list):
-            raise SettingsError(f'"hooks.{event}" in the settings file is '
-                                f'not a list')
+            raise SettingsError(f'"hooks.{event}" in the settings file is not a list')
         for e in list(entries):
             if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
                 continue
-            kept = [h for h in e["hooks"] if not (
-                isinstance(h, dict) and _is_ours(event, h.get("command")))]
+            kept = [
+                h
+                for h in e["hooks"]
+                if not (isinstance(h, dict) and _is_ours(event, h.get("command")))
+            ]
             if len(kept) == len(e["hooks"]):
                 continue
             if kept:
@@ -2403,8 +2563,9 @@ def hooks_installed(settings_path: str) -> bool | None:
         return None
     try:
         hooks = _parse_settings(raw, settings_path).get("hooks") or {}
-        return all(any(_is_ours(ev, c) for c in _hook_commands(hooks[ev]))
-                   for ev in _HOOK_ARGS)
+        return all(
+            any(_is_ours(ev, c) for c in _hook_commands(hooks[ev])) for ev in _HOOK_ARGS
+        )
     except (SettingsError, KeyError, TypeError, AttributeError):
         return None
 
@@ -2417,8 +2578,9 @@ def show_file(sha: str, path: str, project_root: str) -> bytes:
     manifest = _manifest_at(sha)
     tree = snapshot_tree(sha, manifest)
     want = path.replace(os.sep, "/").rstrip("/")
-    target = os.path.normcase(os.path.abspath(os.path.join(
-        root, os.path.expanduser(path))))
+    target = os.path.normcase(
+        os.path.abspath(os.path.join(root, os.path.expanduser(path)))
+    )
     held = []
     for rel, ap in manifest.get("files", {}).items():
         base = display_rel(rel)
@@ -2432,8 +2594,10 @@ def show_file(sha: str, path: str, project_root: str) -> bytes:
                     raise GitError(f"cannot read {path} from snapshot {sha[:7]}")
                 return p.stdout
     more = f", ... {len(held) - 8} more" if len(held) > 8 else ""
-    raise StewardError(f"{path} is not in snapshot {sha[:7]} (it holds: "
-                       f"{', '.join(sorted(held)[:8]) or 'no files'}{more})")
+    raise StewardError(
+        f"{path} is not in snapshot {sha[:7]} (it holds: "
+        f"{', '.join(sorted(held)[:8]) or 'no files'}{more})"
+    )
 
 
 def write_hooks_file(settings_path: str, edit=None, create: bool = True) -> str:
@@ -2456,8 +2620,7 @@ def write_hooks_file(settings_path: str, edit=None, create: bool = True) -> str:
     except FileNotFoundError:
         raw = None
     except OSError as e:
-        raise SettingsError(f"cannot read {settings_path}: "
-                            f"{e.strerror or e}") from None
+        raise SettingsError(f"cannot read {settings_path}: {e.strerror or e}") from None
     if raw is None and not create:
         return settings_path
     settings = _parse_settings(raw, settings_path)
@@ -2465,16 +2628,22 @@ def write_hooks_file(settings_path: str, edit=None, create: bool = True) -> str:
     try:
         (edit or merge_hooks)(settings)
     except SettingsError as e:
-        raise SettingsError(f"{settings_path}: {e}; it was not modified") \
-            from None
+        raise SettingsError(f"{settings_path}: {e}; it was not modified") from None
     if raw is not None and json.dumps(settings, sort_keys=True) == before:
         return settings_path
     text = (raw or b"").decode("utf-8-sig")
     indent = re.search(r"^([ \t]+)\S", text, re.M)
     newline = "\r\n" if b"\r\n" in (raw or b"") else "\n"
-    data = (json.dumps(settings, indent=indent.group(1) if indent else 2,
-                       ensure_ascii=False) + "\n"
-            ).replace("\n", newline).encode("utf-8")
+    data = (
+        (
+            json.dumps(
+                settings, indent=indent.group(1) if indent else 2, ensure_ascii=False
+            )
+            + "\n"
+        )
+        .replace("\n", newline)
+        .encode("utf-8")
+    )
     tmp = f"{real}.steward-{os.getpid()}.tmp"
     try:
         os.makedirs(os.path.dirname(real) or ".", exist_ok=True)
@@ -2492,6 +2661,7 @@ def write_hooks_file(settings_path: str, edit=None, create: bool = True) -> str:
     except OSError as e:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
-        raise SettingsError(f"could not write {settings_path}: "
-                            f"{e.strerror or e}") from None
+        raise SettingsError(
+            f"could not write {settings_path}: {e.strerror or e}"
+        ) from None
     return settings_path

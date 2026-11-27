@@ -1,5 +1,6 @@
 """Round-12 tests (SOP deep-dive): `status`, `show`, `uninstall-hooks`, and the
 install-hooks hint after `init`. Temp dirs only."""
+
 from __future__ import annotations
 
 import io
@@ -94,10 +95,10 @@ class Round12(Base):
 
     # -- uninstall-hooks ------------------------------------------------
     def test_uninstall_hooks_removes_only_ours(self):
-        mine = {"matcher": "", "hooks": [{"type": "command",
-                                          "command": "echo mine"}]}
-        write(self.settings, json.dumps(
-            {"model": "x", "hooks": {"SessionStart": [mine]}}))
+        mine = {"matcher": "", "hooks": [{"type": "command", "command": "echo mine"}]}
+        write(
+            self.settings, json.dumps({"model": "x", "hooks": {"SessionStart": [mine]}})
+        )
         self.assertEqual(self.out("install-hooks", "--write")[0], 0)
         code, out, _ = self.out("uninstall-hooks")
         self.assertEqual(code, 0)

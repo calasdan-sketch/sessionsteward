@@ -38,13 +38,15 @@ from . import __version__
 from . import core as core_mod
 from . import diet as diet_mod
 
-CLAUDE_SETTINGS = None   # tests override; None = computed per call
+CLAUDE_SETTINGS = None  # tests override; None = computed per call
 
 
 def _settings_path() -> str:
     """Claude Code's settings.json, honouring CLAUDE_CONFIG_DIR."""
-    return CLAUDE_SETTINGS or os.path.join(core_mod._claude_config_dir(),
-                                           "settings.json")
+    return CLAUDE_SETTINGS or os.path.join(
+        core_mod._claude_config_dir(), "settings.json"
+    )
+
 
 # `watch --interval`, in seconds: a daemon that polls more often than this
 # only burns CPU walking the watched files, and one that sleeps for more than
@@ -63,7 +65,9 @@ def _harden_streams() -> None:
         # page lacks: "strict" (the default) and "surrogateescape" (what a
         # piped stdout reports on Windows 11 / Python 3.11, with cp1252).
         if reconfigure is None or getattr(stream, "errors", None) not in (
-                "strict", "surrogateescape"):
+            "strict",
+            "surrogateescape",
+        ):
             continue
         try:
             reconfigure(errors="replace")
@@ -89,8 +93,11 @@ def _pipe_gone(exc: BaseException) -> bool:
         return False
     if exc.errno == errno.EPIPE:
         return True
-    return (_WINDOWS and exc.errno == errno.EINVAL
-            and getattr(exc, "filename", None) is None)
+    return (
+        _WINDOWS
+        and exc.errno == errno.EINVAL
+        and getattr(exc, "filename", None) is None
+    )
 
 
 def _stdout_gone() -> None:
@@ -114,7 +121,7 @@ def _short(path: str, root: str) -> str:
         if path == base:
             return prefix.rstrip(os.sep) or "."
         if path.startswith(base.rstrip(os.sep) + os.sep):
-            return prefix + path[len(base.rstrip(os.sep)) + 1:]
+            return prefix + path[len(base.rstrip(os.sep)) + 1 :]
     return path
 
 
@@ -126,7 +133,7 @@ def _print_restored(restored: list[str], root: str) -> None:
     for r in restored:
         for tag in ("moved ", "unchanged ", "skipped ", "kept "):
             if r.startswith(tag):
-                rest = r[len(tag):]
+                rest = r[len(tag) :]
                 if tag == "moved ":
                     src, _, dest = rest.partition(" -> ")
                     rest = f"{_short(src, root)} -> {_short(dest, root)}"
@@ -163,8 +170,7 @@ def _warn_too_big(too_big: list, root: str) -> None:
     if len(too_big) == 1:
         what = f"not snapshotted, {over}: {first}"
     else:
-        what = (f"{len(too_big)} files {over} were not snapshotted "
-                f"(first: {first})")
+        what = f"{len(too_big)} files {over} were not snapshotted (first: {first})"
     _warn(f"{what}; SESSIONSTEWARD_MAX_FILE_MB changes the limit")
 
 
@@ -172,10 +178,12 @@ def _warn_failed(failed: list, root: str) -> None:
     """One warning per watched entry that could not be copied into a
     snapshot (the rest were snapshotted)."""
     for path, exc in failed:
-        _warn(f"not snapshotted: {_short(path, root)} "
-              f"({getattr(exc, 'strerror', None) or exc}); its path is "
-              f"{len(path)} characters long - Windows stops at 260 unless "
-              f"LongPathsEnabled is on; the other entries were snapshotted")
+        _warn(
+            f"not snapshotted: {_short(path, root)} "
+            f"({getattr(exc, 'strerror', None) or exc}); its path is "
+            f"{len(path)} characters long - Windows stops at 260 unless "
+            f"LongPathsEnabled is on; the other entries were snapshotted"
+        )
 
 
 def resolve_root(given: str | None) -> str:
@@ -187,8 +195,12 @@ def resolve_root(given: str | None) -> str:
     if env and os.path.isdir(env):
         return env
     try:
-        p = core_mod._run_git(os.getcwd(), ("rev-parse", "--show-toplevel"),
-                              encoding="utf-8", errors="replace")
+        p = core_mod._run_git(
+            os.getcwd(),
+            ("rev-parse", "--show-toplevel"),
+            encoding="utf-8",
+            errors="replace",
+        )
         top = p.stdout.strip() if p.returncode == 0 else ""
     except (core_mod.StewardError, OSError):
         top = ""
@@ -196,10 +208,14 @@ def resolve_root(given: str | None) -> str:
 
 
 def _warn_no_project_files(root: str) -> None:
-    if not any(os.path.exists(os.path.join(root, n))
-               for n in ("CLAUDE.md", "AGENTS.md", ".claude")):
-        _warn(f"no CLAUDE.md, AGENTS.md or .claude in {root}; "
-              f"--root or CLAUDE_PROJECT_DIR picks another project")
+    if not any(
+        os.path.exists(os.path.join(root, n))
+        for n in ("CLAUDE.md", "AGENTS.md", ".claude")
+    ):
+        _warn(
+            f"no CLAUDE.md, AGENTS.md or .claude in {root}; "
+            f"--root or CLAUDE_PROJECT_DIR picks another project"
+        )
 
 
 def _warn_unwatchable(root: str) -> None:
@@ -213,8 +229,10 @@ def _warn_unwatchable(root: str) -> None:
         return
     for entry, what in bad:
         drop = core_mod.shell_word(entry)
-        _warn(f"not watching '{entry}': it is {what}; "
-              f"`sessionsteward watch --remove {drop}` drops the entry")
+        _warn(
+            f"not watching '{entry}': it is {what}; "
+            f"`sessionsteward watch --remove {drop}` drops the entry"
+        )
 
 
 def _note_unwatched_imports(root: str) -> None:
@@ -225,8 +243,10 @@ def _note_unwatched_imports(root: str) -> None:
     except (OSError, core_mod.StewardError):
         return
     for name in names:
-        print(f"note: {name} is @imported but not watched; run: "
-              f"sessionsteward watch --add {core_mod.shell_word(name)}")
+        print(
+            f"note: {name} is @imported but not watched; run: "
+            f"sessionsteward watch --add {core_mod.shell_word(name)}"
+        )
 
 
 def cmd_init(args) -> int:
@@ -239,19 +259,22 @@ def cmd_init(args) -> int:
         # A first snapshot right away, so `undo` has somewhere to go the
         # moment the agent first clobbers a file.
         failed: list = []
-        sha, too_big = core_mod.snap_report(args.root, "initial snapshot",
-                                            failed)
+        sha, too_big = core_mod.snap_report(args.root, "initial snapshot", failed)
         print(f"snapshot {sha[:7]} (initial)")
         _warn_too_big(too_big, args.root)
         _warn_failed(failed, args.root)
         _note_unwatched_imports(args.root)
     else:
-        print(f"nothing to snapshot yet: no watched file exists in "
-              f"{os.path.abspath(args.root)}")
+        print(
+            f"nothing to snapshot yet: no watched file exists in "
+            f"{os.path.abspath(args.root)}"
+        )
     print("add more: sessionsteward watch --add <path>")
     if core_mod.hooks_installed(_settings_path()) is False:
-        print("next: sessionsteward install-hooks --write   "
-              "(snapshots on every session start and before compaction)")
+        print(
+            "next: sessionsteward install-hooks --write   "
+            "(snapshots on every session start and before compaction)"
+        )
     return 0
 
 
@@ -260,13 +283,18 @@ def _stdout_bytes():
 
 
 def cmd_show(args) -> int:
-    snaps = core_mod.log(10000, project_root=args.root)         if core_mod.repo_ready() else []
+    snaps = core_mod.log(10000, project_root=args.root) if core_mod.repo_ready() else []
     hits = [s for s in snaps if s["sha"].startswith(args.sha.lower())]
     if len(hits) != 1:
-        return _fail(core_mod.StewardError(
-            f"no snapshot {args.sha} for this project" if not hits else
-            f"{args.sha} matches {len(hits)} snapshots; type more of it "
-            f"(`sessionsteward log` lists them)"), 1)
+        return _fail(
+            core_mod.StewardError(
+                f"no snapshot {args.sha} for this project"
+                if not hits
+                else f"{args.sha} matches {len(hits)} snapshots; type more of it "
+                f"(`sessionsteward log` lists them)"
+            ),
+            1,
+        )
     try:
         data = core_mod.show_file(hits[0]["sha"], args.path, args.root)
     except core_mod.StewardError as e:
@@ -280,17 +308,21 @@ def cmd_show(args) -> int:
 def cmd_status(args) -> int:
     root = os.path.abspath(args.root)
     print(f"project: {root}")
-    snaps = core_mod.log(10000, project_root=args.root)         if core_mod.repo_ready() else []
+    snaps = core_mod.log(10000, project_root=args.root) if core_mod.repo_ready() else []
     if not snaps:
-        print("snapshots: none - not set up here yet; run: "
-              "sessionsteward init")
+        print("snapshots: none - not set up here yet; run: sessionsteward init")
     else:
-        print(f"snapshots: {len(snaps)} (newest {snaps[0]['sha'][:7]}, "
-              f"{snaps[0]['date'][:16]}, {snaps[0]['message']})")
+        print(
+            f"snapshots: {len(snaps)} (newest {snaps[0]['sha'][:7]}, "
+            f"{snaps[0]['date'][:16]}, {snaps[0]['message']})"
+        )
         same = core_mod.worktree_matches_snapshot(snaps[0]["sha"], args.root)
-        print("files match the newest snapshot" if same else
-              "files changed since the newest snapshot "
-              "(`sessionsteward snap` saves them, `undo` goes back)")
+        print(
+            "files match the newest snapshot"
+            if same
+            else "files changed since the newest snapshot "
+            "(`sessionsteward snap` saves them, `undo` goes back)"
+        )
     found = core_mod.watched_paths(args.root)
     print(f"watching: {', '.join(core_mod.watch_list())}")
     print(f"present now: {len(found)} path(s)")
@@ -298,11 +330,9 @@ def cmd_status(args) -> int:
     if state:
         print("hooks: installed")
     elif state is None:
-        print(f"hooks: cannot tell - {_settings_path()} is not readable "
-              f"settings JSON")
+        print(f"hooks: cannot tell - {_settings_path()} is not readable settings JSON")
     else:
-        print("hooks: not installed - run: sessionsteward install-hooks "
-              "--write")
+        print("hooks: not installed - run: sessionsteward install-hooks --write")
     return 0
 
 
@@ -314,19 +344,22 @@ def cmd_uninstall_hooks(args) -> int:
     except FileNotFoundError:
         before = None
     try:
-        core_mod.write_hooks_file(settings, edit=core_mod.remove_hooks,
-                                  create=False)
+        core_mod.write_hooks_file(settings, edit=core_mod.remove_hooks, create=False)
     except core_mod.SettingsError as e:
         print(f"error: {e}", file=sys.stderr)
-        print(f"Remove the sessionsteward entries from the \"hooks\" "
-              f"section of {settings} by hand, or fix the file and re-run.")
+        print(
+            f'Remove the sessionsteward entries from the "hooks" '
+            f"section of {settings} by hand, or fix the file and re-run."
+        )
         return 2
     with contextlib.suppress(OSError):
         with open(os.path.realpath(settings), "rb") as f:
             if f.read() != before:
-                print(f"removed the sessionsteward hooks from {settings} "
-                      f"(previous file kept as settings.json.bak; your own "
-                      f"hooks untouched). Snapshots are kept.")
+                print(
+                    f"removed the sessionsteward hooks from {settings} "
+                    f"(previous file kept as settings.json.bak; your own "
+                    f"hooks untouched). Snapshots are kept."
+                )
                 return 0
     print("sessionsteward hooks are not installed; nothing changed")
     return 0
@@ -336,8 +369,9 @@ def cmd_watch_edit(args) -> int:
     # before anything is created or written: a refused entry changes nothing
     core_mod.check_watch_additions(args.add or [], args.root)
     core_mod.init_repo()
-    cfg = core_mod.edit_watch_list(core_mod.load_config(),
-                                   add=args.add or [], remove=args.remove or [])
+    cfg = core_mod.edit_watch_list(
+        core_mod.load_config(), add=args.add or [], remove=args.remove or []
+    )
     core_mod.save_config(cfg)
     print("watching: " + ", ".join(core_mod.watch_list(cfg)))
     return 0
@@ -352,9 +386,9 @@ def _guard(root: str, sha: str) -> None:
 
 def cmd_snap(args) -> int:
     failed: list = []
-    sha, too_big = core_mod.snap_report(args.root,
-                                        args.message or "manual snapshot",
-                                        failed)
+    sha, too_big = core_mod.snap_report(
+        args.root, args.message or "manual snapshot", failed
+    )
     if not args.quiet:
         print(f"snapshot {sha[:7]}")
     _warn_too_big(too_big, args.root)
@@ -373,12 +407,13 @@ def cmd_gc(args) -> int:
 
 def cmd_precompact(args) -> int:
     failed: list = []
-    sha, too_big = core_mod.snap_report(args.root, "pre-compaction snapshot",
-                                        failed)
+    sha, too_big = core_mod.snap_report(args.root, "pre-compaction snapshot", failed)
     if not args.quiet:
-        print(f"pre-compaction snapshot {sha[:7]} - "
-              f"`sessionsteward diff {sha[:7]}` after, to see what was "
-              f"dropped")
+        print(
+            f"pre-compaction snapshot {sha[:7]} - "
+            f"`sessionsteward diff {sha[:7]}` after, to see what was "
+            f"dropped"
+        )
     _warn_too_big(too_big, args.root)
     _warn_failed(failed, args.root)
     _guard(args.root, sha)
@@ -391,18 +426,19 @@ def cmd_log(args) -> int:
         return 0
     snaps = core_mod.log(args.limit + 1, project_root=args.root)
     if not snaps:
-        print(f"no snapshots yet for {os.path.abspath(args.root)} - "
-              f"`sessionsteward snap` takes one")
+        print(
+            f"no snapshots yet for {os.path.abspath(args.root)} - "
+            f"`sessionsteward snap` takes one"
+        )
         return 0
     # The "undo to recover" hint is only true while the live files ARE
     # the shrunken top snapshot; after a restore it would re-clobber.
     at_top = core_mod.worktree_matches_snapshot(snaps[0]["sha"], args.root)
-    for i, s in enumerate(snaps[:args.limit]):
+    for i, s in enumerate(snaps[: args.limit]):
         print(f"{s['sha'][:7]}  {s['date'][:16]}  {s['message']}")
         if i + 1 < len(snaps):
             hint = ("undo" if at_top else None) if i == 0 else "restore"
-            for line in core_mod.guard_lines(s["sha"], snaps[i + 1]["sha"],
-                                             hint=hint):
+            for line in core_mod.guard_lines(s["sha"], snaps[i + 1]["sha"], hint=hint):
                 print(line)
     return 0
 
@@ -423,7 +459,7 @@ def _changed_files(text: str) -> list[tuple[str, list[str]]]:
             line = line[:-1]
         if line.startswith("diff --git "):
             in_hunk = False
-            path = line[len("diff --git a/files/"):].partition(" b/files/")[0]
+            path = line[len("diff --git a/files/") :].partition(" b/files/")[0]
             files.append((core_mod.display_rel(path), []))
         elif line.startswith("@@"):
             in_hunk = True
@@ -458,8 +494,11 @@ def cmd_diff(args) -> int:
     changed = _changed_files(out)
     if not changed:
         # nothing to show as lines is not the same as nothing changed
-        sys.stdout.write("(no line changes - binary files or file modes "
-                         "only)\n" if out.strip() else "(no changes)\n")
+        sys.stdout.write(
+            "(no line changes - binary files or file modes only)\n"
+            if out.strip()
+            else "(no changes)\n"
+        )
         return 0
     total = sum(len(lines) for _, lines in changed)
     out_lines, room = [], DIFF_LINE_LIMIT
@@ -472,8 +511,7 @@ def cmd_diff(args) -> int:
         room -= len(lines)
     text = "\n".join(out_lines)
     if total > DIFF_LINE_LIMIT:
-        text += (f"\n... {total - DIFF_LINE_LIMIT} more changed "
-                 f"line(s) not shown")
+        text += f"\n... {total - DIFF_LINE_LIMIT} more changed line(s) not shown"
     sys.stdout.write(text + "\n")
     return 0
 
@@ -500,8 +538,11 @@ def cmd_undo(args) -> int:
     # Where are we? The live files match the NEWEST snapshot only until
     # the first undo; after that they match an older one, and stepping
     # from snaps[0] would restore the state just undone (the clobber).
-    only = (core_mod.resolve_entries(args.paths, args.root, snaps[0]["sha"])
-            if args.paths else None)
+    only = (
+        core_mod.resolve_entries(args.paths, args.root, snaps[0]["sha"])
+        if args.paths
+        else None
+    )
     pos = core_mod.current_position(snaps, args.root)
     if pos is None:
         # Dirty state: snapshot it first ("pre-undo") so undo is
@@ -513,24 +554,27 @@ def cmd_undo(args) -> int:
         print("only one snapshot - nothing to undo to")
         return 0
     if pos == len(snaps) - 1:
-        print(f"already at the oldest snapshot ({snaps[pos]['sha'][:7]}) - "
-              f"nothing to undo to; `sessionsteward restore <sha>` goes forward")
+        print(
+            f"already at the oldest snapshot ({snaps[pos]['sha'][:7]}) - "
+            f"nothing to undo to; `sessionsteward restore <sha>` goes forward"
+        )
         return 0
     steps = args.steps
     last = len(snaps) - 1
     target_i = min(pos + steps, last)
     target = snaps[target_i]
     restored, rc = _restore_errors(
-        lambda: core_mod.restore(target["sha"], project_root=args.root,
-                                 only=only))
+        lambda: core_mod.restore(target["sha"], project_root=args.root, only=only)
+    )
     if restored is None:
         return rc
     note = ""
     if pos + steps > last:
-        note = (f" (asked for {steps} step(s); {target_i - pos} is the "
-                f"oldest snapshot)")
-    print(f"undone {target_i - pos} step(s) -> {target['sha'][:7]}  "
-          f"{target['message']}{note}")
+        note = f" (asked for {steps} step(s); {target_i - pos} is the oldest snapshot)"
+    print(
+        f"undone {target_i - pos} step(s) -> {target['sha'][:7]}  "
+        f"{target['message']}{note}"
+    )
     _print_restored(restored, args.root)
     return 1 if core_mod.skipped(restored) else 0
 
@@ -540,12 +584,14 @@ def cmd_restore(args) -> int:
         print("no snapshots yet")
         return 2
     # Validate before the pre-restore snap so a bad sha doesn't pollute log.
-    manifest, rc = _restore_errors(
-        lambda: core_mod.check_restore(args.sha, args.root))
+    manifest, rc = _restore_errors(lambda: core_mod.check_restore(args.sha, args.root))
     if rc:
         return rc
-    only = (core_mod.resolve_entries(args.paths, args.root, args.sha)
-            if args.paths else None)
+    only = (
+        core_mod.resolve_entries(args.paths, args.root, args.sha)
+        if args.paths
+        else None
+    )
     # Redo support: if the current state isn't snapshotted yet (matches
     # no snapshot), snapshot it first ("pre-restore") so the restore is
     # reversible.
@@ -564,8 +610,10 @@ def cmd_diet(args) -> int:
 
 
 def cmd_install_hooks(args) -> int:
-    wiring = (f"Wiring: PreCompact -> `{core_mod.HOOK_PRECOMPACT_CMD}`, "
-              f"SessionStart -> `{core_mod.HOOK_SESSIONSTART_CMD}`.")
+    wiring = (
+        f"Wiring: PreCompact -> `{core_mod.HOOK_PRECOMPACT_CMD}`, "
+        f"SessionStart -> `{core_mod.HOOK_SESSIONSTART_CMD}`."
+    )
     settings = _settings_path()
     if args.write:
         try:
@@ -574,21 +622,27 @@ def cmd_install_hooks(args) -> int:
             # Never guess at a file we could not read: say so, leave it
             # alone, and print what to add by hand.
             print(f"error: {e}", file=sys.stderr)
-            print(f'Add this to the "hooks" section of {settings} '
-                  f"by hand, or fix the file and re-run with --write:")
+            print(
+                f'Add this to the "hooks" section of {settings} '
+                f"by hand, or fix the file and re-run with --write:"
+            )
             print(json.dumps(core_mod.build_hooks_json(), indent=2))
             print(wiring)
             return 2
-        print(f"merged hooks into {path} (existing settings preserved; "
-              f"re-running is a no-op)")
+        print(
+            f"merged hooks into {path} (existing settings preserved; "
+            f"re-running is a no-op)"
+        )
         print(wiring)
         return 0
     payload = core_mod.build_hooks_json()
     print(json.dumps(payload, indent=2))
     print()
-    print("Copy the JSON above into the \"hooks\" section of "
-          f"{settings}, or re-run with --write to merge it "
-          "automatically (existing settings are preserved).")
+    print(
+        'Copy the JSON above into the "hooks" section of '
+        f"{settings}, or re-run with --write to merge it "
+        "automatically (existing settings are preserved)."
+    )
     print(wiring)
     return 0
 
@@ -606,7 +660,8 @@ def cmd_watch(args) -> int:
                 if now != mtimes:
                     failed: list = []
                     sha, too_big = core_mod.snap_report(
-                        args.root, "auto: files changed", failed)
+                        args.root, "auto: files changed", failed
+                    )
                     print(f"change detected -> snapshot {sha[:7]}")
                     _warn_too_big(too_big, args.root)
                     _warn_failed(failed, args.root)
@@ -623,8 +678,11 @@ def cmd_watch(args) -> int:
                     raise
                 problem = str(e)
                 if problem != last_problem:
-                    print(f"warning: snapshot failed ({problem}); will retry "
-                          f"in {args.interval:g}s", file=sys.stderr)
+                    print(
+                        f"warning: snapshot failed ({problem}); will retry "
+                        f"in {args.interval:g}s",
+                        file=sys.stderr,
+                    )
                 last_problem = problem
     except KeyboardInterrupt:
         print("\nstopped.")
@@ -637,8 +695,9 @@ def _positive_int(text: str) -> int:
     except ValueError:
         value = 0
     if value < 1:
-        raise argparse.ArgumentTypeError(f"must be a whole number of 1 or "
-                                         f"more (got {text!r})")
+        raise argparse.ArgumentTypeError(
+            f"must be a whole number of 1 or more (got {text!r})"
+        )
     return value
 
 
@@ -650,10 +709,11 @@ def _poll_interval(text) -> float:
         value = float(text)
     except (TypeError, ValueError):
         value = float("nan")
-    if not MIN_INTERVAL <= value <= MAX_INTERVAL:   # false for nan, too
+    if not MIN_INTERVAL <= value <= MAX_INTERVAL:  # false for nan, too
         raise core_mod.StewardError(
             f"--interval must be a number of seconds from {MIN_INTERVAL:g} "
-            f"to {MAX_INTERVAL:g} (got {text!r})")
+            f"to {MAX_INTERVAL:g} (got {text!r})"
+        )
     return value
 
 
@@ -661,68 +721,109 @@ def build_parser() -> argparse.ArgumentParser:
     # RawDescription: the docstring is a paragraph plus a list of examples,
     # one per line - the default formatter folds it into a single block.
     p = argparse.ArgumentParser(
-        prog="sessionsteward", description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", action="version",
-                   version=f"%(prog)s {__version__}")
-    p.add_argument("--root", default=None,
-                   help="Project root for relative watch paths (default: "
-                        "$CLAUDE_PROJECT_DIR, else the git top level, else "
-                        "the current directory).")
+        prog="sessionsteward",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument(
+        "--root",
+        default=None,
+        help="Project root for relative watch paths (default: "
+        "$CLAUDE_PROJECT_DIR, else the git top level, else "
+        "the current directory).",
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("init", help="Set up the snapshots repo and take a "
-                               "first snapshot.")
+    sub.add_parser("init", help="Set up the snapshots repo and take a first snapshot.")
     wa = sub.add_parser("watch", help="Watch daemon / manage watch list.")
-    wa.add_argument("--add", nargs="+", default=None,
-                    help="Add paths to the watch list (then exit). "
-                         "The defaults stay watched.")
-    wa.add_argument("--remove", nargs="+", default=None,
-                    help="Drop paths from the watch list, defaults "
-                         "included (then exit).")
-    wa.add_argument("--interval", default="5", metavar="SECONDS",
-                    help=f"Poll seconds for the daemon, from {MIN_INTERVAL:g} "
-                         f"to {MAX_INTERVAL:g} (default 5).")
+    wa.add_argument(
+        "--add",
+        nargs="+",
+        default=None,
+        help="Add paths to the watch list (then exit). The defaults stay watched.",
+    )
+    wa.add_argument(
+        "--remove",
+        nargs="+",
+        default=None,
+        help="Drop paths from the watch list, defaults included (then exit).",
+    )
+    wa.add_argument(
+        "--interval",
+        default="5",
+        metavar="SECONDS",
+        help=f"Poll seconds for the daemon, from {MIN_INTERVAL:g} "
+        f"to {MAX_INTERVAL:g} (default 5).",
+    )
     sn = sub.add_parser("snap", help="Snapshot now.")
     sn.add_argument("-m", "--message", default=None)
-    sn.add_argument("--quiet", action="store_true",
-                    help="No success line (warnings and errors still print).")
+    sn.add_argument(
+        "--quiet",
+        action="store_true",
+        help="No success line (warnings and errors still print).",
+    )
     pc = sub.add_parser("precompact", help="Snapshot before compaction.")
-    pc.add_argument("--quiet", action="store_true",
-                    help="No success line (warnings and errors still print).")
+    pc.add_argument(
+        "--quiet",
+        action="store_true",
+        help="No success line (warnings and errors still print).",
+    )
     sub.add_parser("gc", help="Pack the snapshots repo (history is kept).")
     lg = sub.add_parser("log", help="List snapshots.")
     lg.add_argument("--limit", type=_positive_int, default=20)
-    df = sub.add_parser("diff", help="Diff two snapshots (default: the "
-                                     "previous one against the newest).")
+    df = sub.add_parser(
+        "diff",
+        help="Diff two snapshots (default: the previous one against the newest).",
+    )
     df.add_argument("sha1", nargs="?")
     df.add_argument("sha2", nargs="?", default=None)
     un = sub.add_parser("undo", help="Restore the previous snapshot.")
-    un.add_argument("paths", nargs="*", metavar="path",
-                    help="Restore only these watched entries, named as "
-                         "`log` shows them (default: all).")
-    un.add_argument("--steps", type=_positive_int, default=1,
-                    help="How many snapshots to step back (clamped to the "
-                         "oldest; the report says when).")
+    un.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="Restore only these watched entries, named as "
+        "`log` shows them (default: all).",
+    )
+    un.add_argument(
+        "--steps",
+        type=_positive_int,
+        default=1,
+        help="How many snapshots to step back (clamped to the "
+        "oldest; the report says when).",
+    )
     rs = sub.add_parser("restore", help="Restore a specific snapshot.")
     rs.add_argument("sha")
-    rs.add_argument("paths", nargs="*", metavar="path",
-                    help="Restore only these watched entries, named as "
-                         "`log` shows them (default: all).")
+    rs.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="Restore only these watched entries, named as "
+        "`log` shows them (default: all).",
+    )
     sub.add_parser("diet", help="Context-diet report.")
-    sub.add_parser("status", help="One screen: snapshots, changes since "
-                                  "the last one, hooks.")
-    sh = sub.add_parser("show", help="Print one file as an old snapshot "
-                                     "held it (changes nothing).")
+    sub.add_parser(
+        "status", help="One screen: snapshots, changes since the last one, hooks."
+    )
+    sh = sub.add_parser(
+        "show", help="Print one file as an old snapshot held it (changes nothing)."
+    )
     sh.add_argument("sha")
     sh.add_argument("path")
-    sub.add_parser("uninstall-hooks", help="Remove the hooks install-hooks "
-                                           "--write added (yours are kept).")
-    ih = sub.add_parser("install-hooks",
-                        help="Print (or --write) Claude Code hooks JSON.")
-    ih.add_argument("--write", action="store_true",
-                    help="Merge the hooks into settings.json (in CLAUDE_CONFIG_DIR "
-                         "if set, else ~/.claude).")
+    sub.add_parser(
+        "uninstall-hooks",
+        help="Remove the hooks install-hooks --write added (yours are kept).",
+    )
+    ih = sub.add_parser(
+        "install-hooks", help="Print (or --write) Claude Code hooks JSON."
+    )
+    ih.add_argument(
+        "--write",
+        action="store_true",
+        help="Merge the hooks into settings.json (in CLAUDE_CONFIG_DIR "
+        "if set, else ~/.claude).",
+    )
     return p
 
 
@@ -744,29 +845,46 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     explicit_root = args.root is not None
     args.root = resolve_root(args.root)
-    if not explicit_root and args.cmd in ("init", "snap", "precompact", "undo",
-                                          "restore", "diet"):
+    if not explicit_root and args.cmd in (
+        "init",
+        "snap",
+        "precompact",
+        "undo",
+        "restore",
+        "diet",
+    ):
         _warn_no_project_files(args.root)
     cmds = {
-        "init": cmd_init, "watch": cmd_watch, "snap": cmd_snap,
-        "precompact": cmd_precompact, "log": cmd_log, "diff": cmd_diff,
-        "undo": cmd_undo, "restore": cmd_restore, "diet": cmd_diet, "gc": cmd_gc,
-        "install-hooks": cmd_install_hooks, "status": cmd_status,
-        "show": cmd_show, "uninstall-hooks": cmd_uninstall_hooks,
+        "init": cmd_init,
+        "watch": cmd_watch,
+        "snap": cmd_snap,
+        "precompact": cmd_precompact,
+        "log": cmd_log,
+        "diff": cmd_diff,
+        "undo": cmd_undo,
+        "restore": cmd_restore,
+        "diet": cmd_diet,
+        "gc": cmd_gc,
+        "install-hooks": cmd_install_hooks,
+        "status": cmd_status,
+        "show": cmd_show,
+        "uninstall-hooks": cmd_uninstall_hooks,
     }
     if args.cmd == "watch" and (args.add or args.remove):
         cmds["watch"] = cmd_watch_edit
     # Commands that write take the lock for their whole run, so e.g. `undo`
     # cannot interleave with a hook's snap. `watch` (the daemon) locks only
     # around each snapshot it takes; read-only commands never wait.
-    writes = args.cmd in ("init", "snap", "precompact", "undo", "restore") \
-        or (args.cmd == "watch" and (args.add or args.remove))
+    writes = args.cmd in ("init", "snap", "precompact", "undo", "restore") or (
+        args.cmd == "watch" and (args.add or args.remove)
+    )
     try:
         if args.cmd == "watch":
             args.interval = _poll_interval(args.interval)
-        if args.cmd in ("init", "snap", "precompact", "undo", "restore") \
-                or (args.cmd == "watch" and not (args.add or args.remove)):
-            _warn_unwatchable(args.root)   # not for the edit that fixes it
+        if args.cmd in ("init", "snap", "precompact", "undo", "restore") or (
+            args.cmd == "watch" and not (args.add or args.remove)
+        ):
+            _warn_unwatchable(args.root)  # not for the edit that fixes it
         with core_mod.locked() if writes else contextlib.nullcontext():
             rc = cmds[args.cmd](args)
         if sys.stdout is not None:
@@ -786,12 +904,16 @@ def main(argv=None) -> int:
         return _fail(e, 2)
     except subprocess.SubprocessError as e:
         return _fail(e, 1)
-    except Exception as e:   # noqa: BLE001 - input nobody foresaw, or a bug
+    except Exception as e:  # noqa: BLE001 - input nobody foresaw, or a bug
         # Still one line and not a traceback (a hook's output is read by the
         # agent); exit 1 like any other failure of the system around us.
-        return _fail(RuntimeError(
-            f"unexpected {type(e).__name__}: {e} - this is a bug in "
-            f"sessionsteward; please report it"), 1)
+        return _fail(
+            RuntimeError(
+                f"unexpected {type(e).__name__}: {e} - this is a bug in "
+                f"sessionsteward; please report it"
+            ),
+            1,
+        )
 
 
 if __name__ == "__main__":

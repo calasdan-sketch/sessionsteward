@@ -15,6 +15,7 @@ Where the temp directory lives is still up to TMPDIR (TEMP / TMP on
 Windows): point it at a case-insensitive mount and the tests that need one
 run there.
 """
+
 import atexit
 import os
 import shutil
@@ -26,6 +27,7 @@ import tempfile
 def _rmtree(path: str) -> None:
     """shutil.rmtree that copes with the read-only files git leaves behind
     (Windows) and with folders the tests made unreadable on purpose."""
+
     def _writable(func, p, _exc):
         try:
             os.chmod(os.path.dirname(p) or ".", stat.S_IRWXU)
@@ -33,6 +35,7 @@ def _rmtree(path: str) -> None:
             func(p)
         except OSError:
             pass
+
     if sys.version_info >= (3, 12):
         shutil.rmtree(path, onexc=_writable)
     else:
@@ -54,11 +57,13 @@ os.makedirs(TEST_HOME)
 _GITCONFIG = os.path.join(BASE, "gitconfig")
 with open(_GITCONFIG, "w", encoding="utf-8") as _f:
     _f.write("")
-os.environ.update({
-    "HOME": TEST_HOME,
-    "USERPROFILE": TEST_HOME,
-    "XDG_CONFIG_HOME": os.path.join(BASE, "xdg"),
-    "GIT_CONFIG_GLOBAL": _GITCONFIG,
-    "GIT_CONFIG_NOSYSTEM": "1",
-})
+os.environ.update(
+    {
+        "HOME": TEST_HOME,
+        "USERPROFILE": TEST_HOME,
+        "XDG_CONFIG_HOME": os.path.join(BASE, "xdg"),
+        "GIT_CONFIG_GLOBAL": _GITCONFIG,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+)
 os.environ.pop("CLAUDE_CONFIG_DIR", None)

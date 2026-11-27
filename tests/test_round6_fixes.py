@@ -4,6 +4,7 @@ Temp dirs only. The environment is hermetic (see Base in the round-5 tests):
 HOME and the git config locations point into a temp dir, every GIT_*
 variable is removed, and the child processes get PYTHONUNBUFFERED removed.
 """
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,7 @@ import unicodedata
 import unittest
 from unittest import mock
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from . import _isolate  # noqa: F401  (first: a private temp directory)
 except ImportError:
     import _isolate  # noqa: F401
@@ -23,7 +24,7 @@ except ImportError:
 from sessionsteward import cli as cli_mod
 from sessionsteward import core as core_mod
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from .test_round5_fixes import Base, plain_git, slurp, write
 except ImportError:
     from test_round5_fixes import Base, plain_git, slurp, write
@@ -46,8 +47,7 @@ def case_insensitive(directory: str) -> bool:
 
 def listed(rev: str = "HEAD") -> list[str]:
     """Every file path in snapshot `rev`, exactly as git spells it."""
-    out = plain_git(core_mod.REPO_DIR, "ls-tree", "-r", "-z", "--name-only",
-                    rev)
+    out = plain_git(core_mod.REPO_DIR, "ls-tree", "-r", "-z", "--name-only", rev)
     return sorted(p for p in out.split("\0") if p)
 
 
@@ -76,14 +76,20 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
     def as_case_insensitive_store(self, *tracked: str) -> None:
         """What a case-insensitive file system makes of the store: git was
         told so at `init`, and these index entries cannot be seen to vanish."""
-        plain_git(core_mod.REPO_DIR, "config", "--local", "core.ignorecase",
-                  "true")
-        plain_git(core_mod.REPO_DIR, "update-index", "--assume-unchanged",
-                  "--", *(f"files/{t}" for t in tracked))
+        plain_git(core_mod.REPO_DIR, "config", "--local", "core.ignorecase", "true")
+        plain_git(
+            core_mod.REPO_DIR,
+            "update-index",
+            "--assume-unchanged",
+            "--",
+            *(f"files/{t}" for t in tracked),
+        )
 
     def rename(self, old: str, new: str) -> None:
-        os.rename(os.path.join(self.dot, *old.split("/")),
-                  os.path.join(self.dot, *new.split("/")))
+        os.rename(
+            os.path.join(self.dot, *old.split("/")),
+            os.path.join(self.dot, *new.split("/")),
+        )
 
     def assert_recovers_claude_md(self):
         """The point of the tool: a clobbered CLAUDE.md comes back."""
@@ -102,9 +108,10 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
         names = listed()
         self.assertIn("files/.claude/notes.md", names)
         self.assertNotIn("files/.claude/Notes.md", names)
-        self.assertEqual(plain_git(core_mod.REPO_DIR, "show",
-                                   "HEAD:files/.claude/notes.md"),
-                         "notes v2\n")
+        self.assertEqual(
+            plain_git(core_mod.REPO_DIR, "show", "HEAD:files/.claude/notes.md"),
+            "notes v2\n",
+        )
         self.assertEqual(self.log()[0]["message"], "renamed")
 
     def test_a_clobbered_claude_md_is_recovered_after_a_case_only_rename(self):
@@ -140,15 +147,15 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
         self.assert_recovers_claude_md()
 
     def test_both_renamed_and_edited_at_once(self):
-        self.as_case_insensitive_store(".claude/Notes.md",
-                                       ".claude/Sub/Inner.md")
+        self.as_case_insensitive_store(".claude/Notes.md", ".claude/Sub/Inner.md")
         self.rename("Notes.md", "notes.md")
         self.rename("Sub", "SUB")
         write(os.path.join(self.dot, "SUB", "Inner.md"), "inner v2\n")
         self.assertEqual(self.cli("snap")[0], 0)
-        self.assertEqual(plain_git(core_mod.REPO_DIR, "show",
-                                   "HEAD:files/.claude/SUB/Inner.md"),
-                         "inner v2\n")
+        self.assertEqual(
+            plain_git(core_mod.REPO_DIR, "show", "HEAD:files/.claude/SUB/Inner.md"),
+            "inner v2\n",
+        )
         self.assertEqual(core_mod.current_position(self.log(), self.proj), 0)
 
     def test_the_next_snap_heals_a_store_the_old_version_wedged(self):
@@ -159,16 +166,17 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
         self.rename("Notes.md", "notes.md")
         head = core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip()
         refused = core_mod.StewardError("snapshot incomplete: as before")
-        with mock.patch.object(core_mod, "_check_staged",
-                               side_effect=refused):
+        with mock.patch.object(core_mod, "_check_staged", side_effect=refused):
             for _ in range(2):
                 self.assertEqual(self.cli("snap")[0], 2)
-        self.assertEqual(core_mod._git(core_mod.REPO_DIR, "rev-parse",
-                                       "HEAD").strip(), head)
+        self.assertEqual(
+            core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip(), head
+        )
         code, out, err = self.cli("snap", "-m", "after the wedge")
         self.assertEqual((code, err), (0, ""), out)
-        self.assertNotEqual(core_mod._git(core_mod.REPO_DIR, "rev-parse",
-                                          "HEAD").strip(), head)
+        self.assertNotEqual(
+            core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip(), head
+        )
         self.assertIn("files/.claude/notes.md", listed())
         self.assertNotIn("files/.claude/Notes.md", listed())
 
@@ -178,8 +186,9 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
         self.assertEqual(self.cli("snap")[0], 0)
         head = core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip()
         self.assertEqual(self.cli("snap")[0], 0)
-        self.assertEqual(core_mod._git(core_mod.REPO_DIR, "rev-parse",
-                                       "HEAD").strip(), head)
+        self.assertEqual(
+            core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip(), head
+        )
 
     def test_a_rename_is_snapped_the_same_on_a_case_sensitive_store(self):
         self.rename("Notes.md", "notes.md")
@@ -199,15 +208,18 @@ class TestCaseOnlyRenameDoesNotWedgeTheStore(Base):
         write(os.path.join(repo, "d", "Notes.md"), "x\n")
         plain_git(repo, "add", "-A")
         plain_git(repo, "update-index", "--assume-unchanged", "d/Notes.md")
-        os.rename(os.path.join(repo, "d", "Notes.md"),
-                  os.path.join(repo, "d", "notes.md"))
+        os.rename(
+            os.path.join(repo, "d", "Notes.md"), os.path.join(repo, "d", "notes.md")
+        )
         plain_git(repo, "add", "-A", "-f")
         self.assertEqual(plain_git(repo, "ls-files").split(), ["d/Notes.md"])
 
 
-@unittest.skipUnless(case_insensitive(tempfile.gettempdir()),
-                     "needs a case-insensitive file system (Windows, macOS; "
-                     "on Linux point TMPDIR at e.g. a ciopfs mount)")
+@unittest.skipUnless(
+    case_insensitive(tempfile.gettempdir()),
+    "needs a case-insensitive file system (Windows, macOS; "
+    "on Linux point TMPDIR at e.g. a ciopfs mount)",
+)
 class TestCaseOnlyRenameOnARealCaseInsensitiveFileSystem(Base):
     """The same wedge, with nothing emulated."""
 
@@ -220,8 +232,9 @@ class TestCaseOnlyRenameOnARealCaseInsensitiveFileSystem(Base):
         self.assertEqual(self.cli("init")[0], 0)
 
     def test_file_rename_snap_and_undo(self):
-        os.rename(os.path.join(self.dot, "Notes.md"),
-                  os.path.join(self.dot, "notes.md"))
+        os.rename(
+            os.path.join(self.dot, "Notes.md"), os.path.join(self.dot, "notes.md")
+        )
         code, out, err = self.cli("snap", "-m", "renamed")
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("files/.claude/notes.md", listed())
@@ -245,8 +258,9 @@ class TestCaseOnlyRenameOnARealCaseInsensitiveFileSystem(Base):
 
     def test_the_old_case_comes_back_when_the_old_snapshot_is_restored(self):
         first = self.log()[0]["sha"]
-        os.rename(os.path.join(self.dot, "Notes.md"),
-                  os.path.join(self.dot, "notes.md"))
+        os.rename(
+            os.path.join(self.dot, "Notes.md"), os.path.join(self.dot, "notes.md")
+        )
         self.assertEqual(self.cli("snap", "-m", "renamed")[0], 0)
         code, out, err = self.cli("restore", first)
         self.assertEqual(code, 0, out + err)
@@ -264,8 +278,7 @@ class TestCheckStagedNames(Base):
         os.makedirs(self.files)
         blob = os.path.join(self._tmp, "blob.txt")
         write(blob, "content\n")
-        self.blob = plain_git(core_mod.REPO_DIR, "hash-object", "-w",
-                              blob).strip()
+        self.blob = plain_git(core_mod.REPO_DIR, "hash-object", "-w", blob).strip()
 
     def mirror(self, *names: str) -> None:
         for n in names:
@@ -275,8 +288,13 @@ class TestCheckStagedNames(Base):
         """Put `names` (relative to files/) in the index, whatever the
         mirror holds."""
         for n in names:
-            plain_git(core_mod.REPO_DIR, "update-index", "--add",
-                      "--cacheinfo", f"100644,{self.blob},files/{n}")
+            plain_git(
+                core_mod.REPO_DIR,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{self.blob},files/{n}",
+            )
 
     def check(self, kinds=None):
         core_mod._check_staged(self.files, kinds or {})
@@ -319,8 +337,9 @@ class TestCheckStagedNames(Base):
         self.stage(f".claude/{composed}")
         self.check()
 
-    @unittest.skipIf(sys.platform == "darwin",
-                     "macOS folds the two spellings into one file")
+    @unittest.skipIf(
+        sys.platform == "darwin", "macOS folds the two spellings into one file"
+    )
     def test_a_missing_file_is_not_hidden_by_a_composed_twin(self):
         decomposed = "caf" + "e" + chr(0x301) + ".md"
         composed = "caf" + chr(0xE9) + ".md"
@@ -330,8 +349,9 @@ class TestCheckStagedNames(Base):
         with self.assertRaises(core_mod.StewardError):
             self.check()
 
-    @unittest.skipIf(sys.platform == "darwin",
-                     "macOS folds the two spellings into one file")
+    @unittest.skipIf(
+        sys.platform == "darwin", "macOS folds the two spellings into one file"
+    )
     def test_one_index_entry_accounts_for_only_one_file(self):
         # two spellings of one name (the combining marks in either order),
         # both on disk; git recorded the composed name once
@@ -371,8 +391,11 @@ class TestWhatTheMirrorTakes(Base):
         return out, err
 
     def assert_matches_the_live_files(self):
-        self.assertEqual(core_mod.current_position(self.log(), self.proj), 0,
-                         "the live files no longer match the snapshot")
+        self.assertEqual(
+            core_mod.current_position(self.log(), self.proj),
+            0,
+            "the live files no longer match the snapshot",
+        )
 
     # -- virtual environments and build output ------------------------------
     def skill(self, name="x"):
@@ -389,17 +412,22 @@ class TestWhatTheMirrorTakes(Base):
         self.init()
         names = listed()
         self.assertIn("files/.claude/skills/x/SKILL.md", names)
-        self.assertEqual([n for n in names if "/skills/x/" in n
-                          and not n.endswith("SKILL.md")], [])
+        self.assertEqual(
+            [n for n in names if "/skills/x/" in n and not n.endswith("SKILL.md")], []
+        )
         self.assert_matches_the_live_files()
         live = core_mod.file_mtimes(core_mod.watched_paths(self.proj))
-        self.assertEqual([p for p in live if p.endswith(".py")
-                          or p.endswith("pyvenv.cfg")], [])
+        self.assertEqual(
+            [p for p in live if p.endswith(".py") or p.endswith("pyvenv.cfg")], []
+        )
 
     BUILDS = (  # skill, its build manifest, its build output
-        ("js", "package.json", "dist"), ("js2", "package.json", "build"),
-        ("rust", "Cargo.toml", "target"), ("c", "Makefile", "build"),
-        ("py", "pyproject.toml", "dist"))
+        ("js", "package.json", "dist"),
+        ("js2", "package.json", "build"),
+        ("rust", "Cargo.toml", "target"),
+        ("c", "Makefile", "build"),
+        ("py", "pyproject.toml", "dist"),
+    )
 
     def test_build_output_next_to_a_build_manifest_is_not_snapshotted(self):
         for name, manifest, out_dir in self.BUILDS:
@@ -427,14 +455,22 @@ class TestWhatTheMirrorTakes(Base):
 
     def test_the_name_alone_never_leaves_a_directory_out(self):
         # rules/build/ and commands/dist/ are the user's own
-        for rel in ("rules/build/conventions.md", "commands/dist/ship.md",
-                    "commands/target/aim.md", "rules/venv/notes.md",
-                    "skills/x/build/SKILL.md"):
+        for rel in (
+            "rules/build/conventions.md",
+            "commands/dist/ship.md",
+            "commands/target/aim.md",
+            "rules/venv/notes.md",
+            "skills/x/build/SKILL.md",
+        ):
             write(os.path.join(self.dot, *rel.split("/")), "mine\n")
         self.init()
-        for rel in ("rules/build/conventions.md", "commands/dist/ship.md",
-                    "commands/target/aim.md", "rules/venv/notes.md",
-                    "skills/x/build/SKILL.md"):
+        for rel in (
+            "rules/build/conventions.md",
+            "commands/dist/ship.md",
+            "commands/target/aim.md",
+            "rules/venv/notes.md",
+            "skills/x/build/SKILL.md",
+        ):
             self.assertIn(f"files/.claude/{rel}", listed(), rel)
         self.assert_matches_the_live_files()
 
@@ -463,15 +499,18 @@ class TestWhatTheMirrorTakes(Base):
         # ... but never lost: it is in the trash copy the restore names
         trashed = [e for e in self.trash_entries() if e.startswith(".claude.")]
         self.assertEqual(len(trashed), 1, self.trash_entries())
-        self.assertTrue(os.path.isfile(os.path.join(
-            core_mod.TRASH_DIR, trashed[0], ".venv", "keep.txt")))
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(core_mod.TRASH_DIR, trashed[0], ".venv", "keep.txt")
+            )
+        )
 
     # -- the size limit ----------------------------------------------------
     def limit(self, megabytes):
         os.environ["SESSIONSTEWARD_MAX_FILE_MB"] = str(megabytes)
 
     def test_a_file_over_the_limit_is_left_out_and_said_so(self):
-        self.limit(0.001)    # 1048 bytes
+        self.limit(0.001)  # 1048 bytes
         write(os.path.join(self.dot, "big.bin"), "x" * 3000)
         write(os.path.join(self.dot, "small.md"), "small\n")
         out, err = self.init()
@@ -502,26 +541,25 @@ class TestWhatTheMirrorTakes(Base):
         self.assertEqual(len(err.strip().splitlines()), 1, err)
 
     def test_the_limit_is_inclusive(self):
-        self.limit(1 / 1024)     # exactly 1024 bytes
+        self.limit(1 / 1024)  # exactly 1024 bytes
         write(os.path.join(self.dot, "exact.md"), "x" * 1024)
         write(os.path.join(self.dot, "over.md"), "x" * 1025)
         self.init()
         names = listed()
         self.assertIn("files/.claude/exact.md", names)
         self.assertNotIn("files/.claude/over.md", names)
-        self.assert_matches_the_live_files()   # the walk draws the same line
+        self.assert_matches_the_live_files()  # the walk draws the same line
 
     def test_the_default_limit_is_ten_megabytes_and_can_be_changed(self):
         os.environ.pop("SESSIONSTEWARD_MAX_FILE_MB", None)
         self.assertEqual(core_mod.max_file_bytes(), 10 * 1024 * 1024)
         self.limit(2)
         self.assertEqual(core_mod.max_file_bytes(), 2 * 1024 * 1024)
-        self.limit(0)            # no limit
+        self.limit(0)  # no limit
         self.assertIsNone(core_mod.max_file_bytes())
         for junk in ("abc", "-3", "nan", "inf", ""):
             self.limit(junk)
-            self.assertEqual(core_mod.max_file_bytes(), 10 * 1024 * 1024,
-                             junk)
+            self.assertEqual(core_mod.max_file_bytes(), 10 * 1024 * 1024, junk)
 
     def test_no_limit_snapshots_everything(self):
         self.limit(0)
@@ -552,14 +590,15 @@ class TestWhatTheMirrorTakes(Base):
         self.init()
         before = core_mod.file_mtimes(core_mod.watched_paths(self.proj))
         self.assertNotIn(big, before)
-        write(big, "y" * 5000)                      # grows: still nobody's business
-        self.assertEqual(core_mod.file_mtimes(
-            core_mod.watched_paths(self.proj)), before)
+        write(big, "y" * 5000)  # grows: still nobody's business
+        self.assertEqual(
+            core_mod.file_mtimes(core_mod.watched_paths(self.proj)), before
+        )
         write(self.claude, "clobbered\n")
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
         self.assertIn("unchanged .claude", out)
-        self.assertEqual(slurp(big), b"y" * 5000)   # `.claude` was not swapped
+        self.assertEqual(slurp(big), b"y" * 5000)  # `.claude` was not swapped
 
     # -- who can read the store -------------------------------------------
     posix = unittest.skipIf(os.name == "nt", "POSIX permission bits")
@@ -576,10 +615,12 @@ class TestWhatTheMirrorTakes(Base):
         os.chmod(script, 0o750)
         self.init()
         files = os.path.join(core_mod.REPO_DIR, "files", ".claude")
-        self.assertEqual(stat.S_IMODE(os.stat(
-            os.path.join(files, "secret.md")).st_mode) & 0o077, 0)
-        self.assertEqual(stat.S_IMODE(os.stat(
-            os.path.join(files, "hook.sh")).st_mode) & 0o007, 0)
+        self.assertEqual(
+            stat.S_IMODE(os.stat(os.path.join(files, "secret.md")).st_mode) & 0o077, 0
+        )
+        self.assertEqual(
+            stat.S_IMODE(os.stat(os.path.join(files, "hook.sh")).st_mode) & 0o007, 0
+        )
         # what git records is still only "executable or not"
         modes = core_mod._tree_blobs("HEAD")
         self.assertEqual(modes[".claude/secret.md"], "100644")
@@ -622,8 +663,10 @@ class TestInstallHooksOnlyRewritesItsOwn(Base):
 
     @staticmethod
     def entry(*commands):
-        return {"matcher": "", "hooks": [{"type": "command", "command": c}
-                                         for c in commands]}
+        return {
+            "matcher": "",
+            "hooks": [{"type": "command", "command": c} for c in commands],
+        }
 
     def put(self, hooks) -> bytes:
         raw = json.dumps({"model": "opus", "hooks": hooks}, indent=2).encode()
@@ -636,7 +679,7 @@ class TestInstallHooksOnlyRewritesItsOwn(Base):
 
     # the user's own commands: they mention sessionsteward, none is ours
     THEIRS = (
-        "cd ~/code/sessionsteward && git pull",       # the panel's hook
+        "cd ~/code/sessionsteward && git pull",  # the panel's hook
         "sessionsteward snap -m checkpoint",
         "sessionsteward log",
         "python -m sessionsteward diff",
@@ -648,15 +691,16 @@ class TestInstallHooksOnlyRewritesItsOwn(Base):
     )
 
     def test_a_hook_that_only_mentions_sessionsteward_is_left_alone(self):
-        original = self.put({
-            "PreCompact": [self.entry(*self.THEIRS)],
-            "SessionStart": [self.entry(*self.THEIRS)]})
+        original = self.put(
+            {
+                "PreCompact": [self.entry(*self.THEIRS)],
+                "SessionStart": [self.entry(*self.THEIRS)],
+            }
+        )
         code, out, err = self.cli("install-hooks", "--write")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(self.commands("PreCompact"),
-                         [*self.THEIRS, self.PRE])
-        self.assertEqual(self.commands("SessionStart"),
-                         [*self.THEIRS, self.START])
+        self.assertEqual(self.commands("PreCompact"), [*self.THEIRS, self.PRE])
+        self.assertEqual(self.commands("SessionStart"), [*self.THEIRS, self.START])
         self.assertEqual(slurp(self.settings + ".bak"), original)
 
     def test_the_panels_hook_survives_and_a_second_write_changes_nothing(self):
@@ -669,53 +713,77 @@ class TestInstallHooksOnlyRewritesItsOwn(Base):
         self.assertEqual(slurp(self.settings), first)
 
     def test_what_sessionsteward_wrote_is_still_rewritten_in_place(self):
-        ours_pre = ("sessionsteward precompact",                       # 1st version
-                    "/usr/bin/python3 -m sessionsteward precompact",
-                    "'/old venv/bin/python' -m sessionsteward precompact",
-                    '"C:\\old venv\\Scripts\\python.exe" -m sessionsteward '
-                    "precompact",
-                    self.PRE)
-        ours_start = ('sessionsteward snap -m "session start"',
-                      '/usr/bin/python3 -m sessionsteward snap -m '
-                      '"session start"',
-                      '"C:\\old venv\\Scripts\\python.exe" -m sessionsteward '
-                      'snap -m "session start"',
-                      self.START)
+        ours_pre = (
+            "sessionsteward precompact",  # 1st version
+            "/usr/bin/python3 -m sessionsteward precompact",
+            "'/old venv/bin/python' -m sessionsteward precompact",
+            '"C:\\old venv\\Scripts\\python.exe" -m sessionsteward precompact',
+            self.PRE,
+        )
+        ours_start = (
+            'sessionsteward snap -m "session start"',
+            '/usr/bin/python3 -m sessionsteward snap -m "session start"',
+            '"C:\\old venv\\Scripts\\python.exe" -m sessionsteward '
+            'snap -m "session start"',
+            self.START,
+        )
         for stale in ours_pre:
             self.put({"PreCompact": [self.entry("echo before", stale)]})
             self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
-            self.assertEqual(self.commands("PreCompact"),
-                             ["echo before", self.PRE], stale)
+            self.assertEqual(
+                self.commands("PreCompact"), ["echo before", self.PRE], stale
+            )
         for stale in ours_start:
             self.put({"SessionStart": [self.entry(stale, "echo after")]})
             self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
-            self.assertEqual(self.commands("SessionStart"),
-                             [self.START, "echo after"], stale)
+            self.assertEqual(
+                self.commands("SessionStart"), [self.START, "echo after"], stale
+            )
 
     def test_duplicates_of_our_own_collapse_but_the_users_stay(self):
-        self.put({"PreCompact": [
-            self.entry("sessionsteward precompact", "echo mine"),
-            self.entry("/old/python -m sessionsteward precompact",
-                       "cd ~/code/sessionsteward && git pull")]})
+        self.put(
+            {
+                "PreCompact": [
+                    self.entry("sessionsteward precompact", "echo mine"),
+                    self.entry(
+                        "/old/python -m sessionsteward precompact",
+                        "cd ~/code/sessionsteward && git pull",
+                    ),
+                ]
+            }
+        )
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
-        self.assertEqual(self.commands("PreCompact"),
-                         [self.PRE, "echo mine",
-                          "cd ~/code/sessionsteward && git pull"])
+        self.assertEqual(
+            self.commands("PreCompact"),
+            [self.PRE, "echo mine", "cd ~/code/sessionsteward && git pull"],
+        )
 
     def test_a_command_is_ours_only_under_the_event_it_was_written_for(self):
-        self.put({"SessionStart": [self.entry("sessionsteward precompact")],
-                  "PreCompact": [self.entry('sessionsteward snap -m '
-                                            '"session start"')]})
+        self.put(
+            {
+                "SessionStart": [self.entry("sessionsteward precompact")],
+                "PreCompact": [self.entry('sessionsteward snap -m "session start"')],
+            }
+        )
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
-        self.assertEqual(self.commands("SessionStart"),
-                         ["sessionsteward precompact", self.START])
-        self.assertEqual(self.commands("PreCompact"),
-                         ['sessionsteward snap -m "session start"', self.PRE])
+        self.assertEqual(
+            self.commands("SessionStart"), ["sessionsteward precompact", self.START]
+        )
+        self.assertEqual(
+            self.commands("PreCompact"),
+            ['sessionsteward snap -m "session start"', self.PRE],
+        )
 
     def test_commands_that_cannot_be_parsed_or_are_not_text_are_not_ours(self):
         odd = ['sessionsteward precompact "unterminated', "", "   "]
-        self.put({"PreCompact": [self.entry(*odd), {"hooks": [
-            {"type": "command", "command": 5}, {"type": "command"}]}]})
+        self.put(
+            {
+                "PreCompact": [
+                    self.entry(*odd),
+                    {"hooks": [{"type": "command", "command": 5}, {"type": "command"}]},
+                ]
+            }
+        )
         self.assertEqual(self.cli("install-hooks", "--write")[0], 0)
         self.assertEqual(self.commands("PreCompact")[:3], odd)
         self.assertEqual(self.commands("PreCompact")[-1], self.PRE)
@@ -725,8 +793,21 @@ class TestWatchIntervalIsValidated(Base):
     """LOW (round 2, #4): `watch --interval -1|nan|inf` ended in a traceback
     (time.sleep refuses them), `0` spun a CPU, and a huge value overflowed."""
 
-    BAD = ("-1", "0", "nan", "inf", "-inf", "abc", "", "1e999", "1e300",
-           "0.05", "0.099", "86400.5", "-0.0")
+    BAD = (
+        "-1",
+        "0",
+        "nan",
+        "inf",
+        "-inf",
+        "abc",
+        "",
+        "1e999",
+        "1e300",
+        "0.05",
+        "0.099",
+        "86400.5",
+        "-0.0",
+    )
     # argparse itself cannot tell "-inf" as a separate word from a flag
     SEPARATE_WORD_REFUSED_BY_ARGPARSE = ("-inf",)
 
@@ -763,14 +844,18 @@ class TestWatchIntervalIsValidated(Base):
 
     def test_a_bad_interval_is_refused_with_add_and_remove_too(self):
         for flag in ("--add", "--remove"):
-            code, out, err = self.run_watch(flag, "NOTES.md", "--interval",
-                                            "0")
+            code, out, err = self.run_watch(flag, "NOTES.md", "--interval", "0")
             self.assertEqual(code, 2, (flag, out, err))
             self.assertIn("--interval", err)
 
     def test_the_limits_and_ordinary_values_are_accepted(self):
-        for good, shown in (("0.1", "0.1"), ("5", "5.0"), ("1e-1", "0.1"),
-                            ("86400", "86400.0"), ("2.5", "2.5")):
+        for good, shown in (
+            ("0.1", "0.1"),
+            ("5", "5.0"),
+            ("1e-1", "0.1"),
+            ("86400", "86400.0"),
+            ("2.5", "2.5"),
+        ):
             code, out, err = self.run_watch("--interval", good)
             self.assertEqual(code, 0, (good, out, err))
             self.assertIn(f"every {shown}s", out)
@@ -813,12 +898,13 @@ class TestWatchEntriesThatNameOneFile(Base):
         self.assertEqual(self.cli("watch", "--add", "claude.md")[0], 0)
         entries = self._entries()
         self.assertIn("CLAUDE.md", entries)
-        self.assertNotIn("claude.md", entries)    # the first spelling wins
+        self.assertNotIn("claude.md", entries)  # the first spelling wins
 
     def test_the_order_of_the_list_decides_which_spelling_is_kept(self):
         self._hard_link("CLAUDE.md", "claude.md")
-        with mock.patch.object(core_mod, "watch_list",
-                               lambda: ["claude.md", "CLAUDE.md"]):
+        with mock.patch.object(
+            core_mod, "watch_list", lambda: ["claude.md", "CLAUDE.md"]
+        ):
             self.assertEqual(self._entries(), ["claude.md"])
 
     def test_the_snapshot_holds_the_file_once_and_undo_restores_it(self):
@@ -830,13 +916,15 @@ class TestWatchEntriesThatNameOneFile(Base):
         manifest = core_mod._manifest_at("HEAD")
         self.assertIn("CLAUDE.md", manifest["files"])
         self.assertNotIn("claude.md", manifest["files"])
-        self.assertEqual([p for p in listed() if p.lower() == "files/claude.md"],
-                         ["files/CLAUDE.md"])
+        self.assertEqual(
+            [p for p in listed() if p.lower() == "files/claude.md"], ["files/CLAUDE.md"]
+        )
         write(os.path.join(self.proj, "CLAUDE.md"), "- clobbered\n")
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         b"# Project\n\nBe helpful.\n")
+        self.assertEqual(
+            slurp(os.path.join(self.proj, "CLAUDE.md")), b"# Project\n\nBe helpful.\n"
+        )
 
     def test_a_hard_link_under_another_name_is_still_its_own_entry(self):
         # only a case twin is the same path; AGENTS.md and CLAUDE.md are two
@@ -868,8 +956,10 @@ class TestWatchEntriesThatNameOneFile(Base):
         self.assertIn("Notes.md", entries)
         self.assertIn("notes.md", entries)
         self.assertEqual(self.cli("init")[0], 0)
-        self.assertEqual(sorted(p for p in listed() if p.lower() == "files/notes.md"),
-                         ["files/Notes.md", "files/notes.md"])
+        self.assertEqual(
+            sorted(p for p in listed() if p.lower() == "files/notes.md"),
+            ["files/Notes.md", "files/notes.md"],
+        )
 
     def test_a_path_that_does_not_exist_is_not_an_entry(self):
         self.assertEqual(self.cli("watch", "--add", "claude.md")[0], 0)
@@ -878,9 +968,11 @@ class TestWatchEntriesThatNameOneFile(Base):
         self.assertNotIn("claude.md", self._entries())
 
 
-@unittest.skipUnless(case_insensitive(tempfile.gettempdir()),
-                     "needs a case-insensitive file system (Windows, macOS; "
-                     "on Linux point TMPDIR at e.g. a ciopfs mount)")
+@unittest.skipUnless(
+    case_insensitive(tempfile.gettempdir()),
+    "needs a case-insensitive file system (Windows, macOS; "
+    "on Linux point TMPDIR at e.g. a ciopfs mount)",
+)
 class TestWatchingThePathInAnotherCaseOnARealCaseInsensitiveFileSystem(Base):
     """The same, with nothing emulated."""
 
@@ -897,14 +989,13 @@ class TestWatchingThePathInAnotherCaseOnARealCaseInsensitiveFileSystem(Base):
         write(os.path.join(self.proj, "CLAUDE.md"), "- clobbered\n")
         code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         b"- edited\n")
+        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")), b"- edited\n")
 
     def test_the_same_folder_spelled_in_another_case_is_another_project(self):
         # a documented limit (README, "Windows and macOS"): a project is
         # identified by its path as it is spelled
         other = os.path.join(os.path.dirname(self.proj), "PROJ")
-        self.assertTrue(os.path.samefile(other, self.proj))   # one folder
+        self.assertTrue(os.path.samefile(other, self.proj))  # one folder
         self.assertEqual(len(self.log()), 1)
         self.assertEqual(self.log(root=other), [])
 
@@ -915,5 +1006,4 @@ class TestWatchingThePathInAnotherCaseOnARealCaseInsensitiveFileSystem(Base):
         self.assertEqual((code, err), (0, ""), out)
         write(os.path.join(self.proj, "CLAUDE.md"), "- clobbered\n")
         self.assertEqual(self.cli("undo")[0], 0)
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         b"- edited\n")
+        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")), b"- edited\n")

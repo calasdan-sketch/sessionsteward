@@ -110,8 +110,7 @@ def collect(project_root: str) -> tuple[int, list[str], dict[str, str]]:
     while queue:
         fp, hops = queue.pop(0)
         text = _read_text(fp)
-        if text is None or hops >= MAX_IMPORT_HOPS \
-                or _is_path_scoped(fp, text):
+        if text is None or hops >= MAX_IMPORT_HOPS or _is_path_scoped(fp, text):
             continue
         for cand in _import_paths(fp, text):
             if _key(cand) not in seen:
@@ -123,17 +122,18 @@ def collect(project_root: str) -> tuple[int, list[str], dict[str, str]]:
 
 def _name(path: str, project_root: str) -> str:
     """The name `log` and the shrink guard use for a path."""
-    return core_mod.display_rel(core_mod._rel(os.path.abspath(path),
-                                              project_root))
+    return core_mod.display_rel(core_mod._rel(os.path.abspath(path), project_root))
 
 
 def unwatched_imports(project_root: str) -> list[str]:
     """Names of @imported files that no watch-list entry covers."""
     _, _, imported = collect(project_root)
     watched = [os.path.abspath(p) for p in core_mod.watched_paths(project_root)]
-    return [_name(fp, project_root) for fp in imported
-            if not any(core_mod._inside(os.path.abspath(fp), w)
-                       for w in watched)]
+    return [
+        _name(fp, project_root)
+        for fp in imported
+        if not any(core_mod._inside(os.path.abspath(fp), w) for w in watched)
+    ]
 
 
 def _loaded_part(text: str) -> str:
@@ -208,45 +208,60 @@ def analyze(project_root: str, top_dupes: int = 10) -> dict:
             # no letter or digit: a table rule, a dash line, a banner
             if len(key) >= MIN_LINE_LEN and re.search(r"[^\W_]", key):
                 d = dupe_lines.setdefault(
-                    key, {"line": _BULLET.sub("", ln.strip()),
-                          "key": key, "by_file": Counter()})
+                    key,
+                    {
+                        "line": _BULLET.sub("", ln.strip()),
+                        "key": key,
+                        "by_file": Counter(),
+                    },
+                )
                 d["by_file"][name] += 1
     dupes = []
     for d in dupe_lines.values():
         copies = sum(d["by_file"].values())
         if copies > 1:
-            dupes.append({"line": d["line"][:100],
-                          "truncated": len(d["line"]) > 100,
-                          "files": sorted(d["by_file"]),
-                          "by_file": dict(d["by_file"]),
-                          "count": copies,
-                          "saved": (copies - 1) * len(d["key"])})
+            dupes.append(
+                {
+                    "line": d["line"][:100],
+                    "truncated": len(d["line"]) > 100,
+                    "files": sorted(d["by_file"]),
+                    "by_file": dict(d["by_file"]),
+                    "count": copies,
+                    "saved": (copies - 1) * len(d["key"]),
+                }
+            )
     dupes.sort(key=lambda d: (-d["saved"], d["line"]))
     per_file.sort(key=lambda f: -f["chars"])
-    return {"files": per_file, "total_chars": sum(f["chars"] for f in per_file),
-            "duplicates": dupes[:top_dupes],
-            "n_duplicates": len(dupes),
-            "duplicate_chars": sum(d["saved"] for d in dupes),
-            "on_demand": sorted(on_demand),
-            "n_not_context": n_files - len(context)}
+    return {
+        "files": per_file,
+        "total_chars": sum(f["chars"] for f in per_file),
+        "duplicates": dupes[:top_dupes],
+        "n_duplicates": len(dupes),
+        "duplicate_chars": sum(d["saved"] for d in dupes),
+        "on_demand": sorted(on_demand),
+        "n_not_context": n_files - len(context),
+    }
 
 
 def render(report: dict) -> str:
-    lines = ["\n# Context diet\n",
-             f"Files loaded into context: {len(report['files'])}, "
-             f"total ~{report['total_chars']:,} chars "
-             f"(~{report['total_chars'] // 4:,} tokens)"]
+    lines = [
+        "\n# Context diet\n",
+        f"Files loaded into context: {len(report['files'])}, "
+        f"total ~{report['total_chars']:,} chars "
+        f"(~{report['total_chars'] // 4:,} tokens)",
+    ]
     if report.get("n_not_context"):
-        lines.append(f"({report['n_not_context']} other watched file(s) - "
-                     f"settings, commands, hooks - are not loaded into "
-                     f"context and are not counted)")
+        lines.append(
+            f"({report['n_not_context']} other watched file(s) - "
+            f"settings, commands, hooks - are not loaded into "
+            f"context and are not counted)"
+        )
     if report.get("on_demand"):
-        lines.append("On-demand (path-scoped, not in the total): "
-                     + ", ".join(report["on_demand"]))
-    lines += ["",
-              "## Biggest files",
-              "| file | chars | lines |",
-              "|---|---|---|"]
+        lines.append(
+            "On-demand (path-scoped, not in the total): "
+            + ", ".join(report["on_demand"])
+        )
+    lines += ["", "## Biggest files", "| file | chars | lines |", "|---|---|---|"]
     for f in report["files"][:10]:
         label = f"`{f['name']}`"
         if f.get("imported_by"):
@@ -254,18 +269,23 @@ def render(report: dict) -> str:
         lines.append(f"| {label} | {f['chars']:,} | {f['lines']} |")
     for f in report["files"]:
         if f.get("not_loaded_lines"):
-            lines.append(f"\n{f['name']}: {f['not_loaded_lines']} lines past "
-                         f"the cap are NOT loaded; move detail to topic files")
+            lines.append(
+                f"\n{f['name']}: {f['not_loaded_lines']} lines past "
+                f"the cap are NOT loaded; move detail to topic files"
+            )
     lines.append("")
     if report["duplicates"]:
-        lines.append(f"## Duplicated content "
-                     f"({report['n_duplicates']} lines repeated)")
-        lines.append(f"{report['duplicate_chars']:,} duplicate chars "
-                     f"(~{report['duplicate_chars'] // 4:,} tokens) "
-                     f"recoverable")
+        lines.append(f"## Duplicated content ({report['n_duplicates']} lines repeated)")
+        lines.append(
+            f"{report['duplicate_chars']:,} duplicate chars "
+            f"(~{report['duplicate_chars'] // 4:,} tokens) "
+            f"recoverable"
+        )
         for d in report["duplicates"]:
-            lines.append(f"- _{d['line']}_{' ...' if d['truncated'] else ''}"
-                         f" (saves {d['saved']:,} chars)")
+            lines.append(
+                f"- _{d['line']}_{' ...' if d['truncated'] else ''}"
+                f" (saves {d['saved']:,} chars)"
+            )
             for fp in d["files"]:
                 n = d["by_file"][fp]
                 lines.append(f"  - `{fp}`" + (f" x{n}" if n > 1 else ""))

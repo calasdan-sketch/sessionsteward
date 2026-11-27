@@ -5,6 +5,7 @@ Temp dirs only, and the same hermetic environment as the earlier rounds
 test): HOME and the git configuration point into a private directory, no
 GIT_* variable and no PYTHONUNBUFFERED reaches a child process.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -21,7 +22,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from . import _isolate  # noqa: F401  (first: a private temp directory)
 except ImportError:
     import _isolate  # noqa: F401
@@ -31,10 +32,10 @@ from sessionsteward import cli as cli_mod
 from sessionsteward import core as core_mod
 
 try:
-    from .test_round5_fixes import Base, REPO_ROOT, slurp, write
+    from .test_round5_fixes import REPO_ROOT, Base, slurp, write
     from .test_round6_fixes import case_insensitive, listed
 except ImportError:
-    from test_round5_fixes import Base, REPO_ROOT, slurp, write
+    from test_round5_fixes import REPO_ROOT, Base, slurp, write
     from test_round6_fixes import case_insensitive, listed
 
 
@@ -48,11 +49,9 @@ class TestTheVersionIsWrittenOnce(unittest.TestCase):
             self.skipTest("no pyproject.toml beside the package")
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        table = re.search(r"^\[project\]\s*$(.*?)(?=^\[|\Z)", text,
-                          re.M | re.S)
+        table = re.search(r"^\[project\]\s*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
         self.assertIsNotNone(table, "pyproject.toml has no [project] table")
-        found = re.search(r'^version\s*=\s*"([^"]+)"\s*$', table.group(1),
-                          re.M)
+        found = re.search(r'^version\s*=\s*"([^"]+)"\s*$', table.group(1), re.M)
         self.assertIsNotNone(found, "[project] has no static version")
         return found.group(1)
 
@@ -71,9 +70,13 @@ class TestTheVersionIsWrittenOnce(unittest.TestCase):
         self.assertEqual(self.flag_version(), sessionsteward.__version__)
 
     def test_a_real_process_reports_the_same_version(self):
-        p = subprocess.run([sys.executable, "-m", "sessionsteward",
-                            "--version"], capture_output=True, text=True,
-                           cwd=REPO_ROOT, timeout=60)
+        p = subprocess.run(
+            [sys.executable, "-m", "sessionsteward", "--version"],
+            capture_output=True,
+            text=True,
+            cwd=REPO_ROOT,
+            timeout=60,
+        )
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.split()[-1], sessionsteward.__version__)
 
@@ -99,9 +102,18 @@ class TestHelpKeepsItsLines(unittest.TestCase):
 
     def test_the_commands_the_readme_teaches_are_in_the_help(self):
         text = "\n".join(self.help_lines())
-        for command in ("init", "snap -m", "precompact", "undo",
-                        "restore <sha>", "diff", "diet", "install-hooks",
-                        "watch --add", "watch --remove"):
+        for command in (
+            "init",
+            "snap -m",
+            "precompact",
+            "undo",
+            "restore <sha>",
+            "diff",
+            "diet",
+            "install-hooks",
+            "watch --add",
+            "watch --remove",
+        ):
             self.assertIn(f"sessionsteward {command}", text)
 
 
@@ -138,9 +150,13 @@ class TestHandEditedConfigNeverTracebacks(Base):
         self.assert_refused("snap", mentions=('"watch"', "list"))
 
     def test_entries_that_are_not_text_are_refused(self):
-        for bad in (b'{"watch": [1, null]}', b'{"unwatch": ["a", 5]}',
-                    b'{"watch": {"a": 1}}', b'{"watch": [["x"]]}',
-                    b'{"unwatch": true}'):
+        for bad in (
+            b'{"watch": [1, null]}',
+            b'{"unwatch": ["a", 5]}',
+            b'{"watch": {"a": 1}}',
+            b'{"watch": [["x"]]}',
+            b'{"unwatch": true}',
+        ):
             self.put(bad)
             self.assert_refused("snap")
 
@@ -148,18 +164,25 @@ class TestHandEditedConfigNeverTracebacks(Base):
         self.put(b'{"watch": 7}')
         self.assert_refused("init", mentions=('"watch"',))
         os.remove(core_mod.CONFIG_PATH)
-        self.assertEqual(self.cli("init")[0], 0)   # undo and restore need one
+        self.assertEqual(self.cli("init")[0], 0)  # undo and restore need one
         self.put(b'{"watch": 7}')
-        for argv in (("snap",), ("precompact",), ("undo",),
-                     ("restore", "HEAD"), ("watch", "--add", "X.md"),
-                     ("watch", "--remove", "X.md")):
+        for argv in (
+            ("snap",),
+            ("precompact",),
+            ("undo",),
+            ("restore", "HEAD"),
+            ("watch", "--add", "X.md"),
+            ("watch", "--remove", "X.md"),
+        ):
             self.assert_refused(*argv, mentions=('"watch"',))
 
     def test_utf16_from_powershell_names_the_cure(self):
         # PowerShell 5's `>` and Out-File write UTF-16 LE with a BOM
-        for data in ('{"watch": ["NOTES.md"]}'.encode("utf-16"),
-                     '{"watch": []}'.encode("utf-16-le"),
-                     b"\xfe\xff\x00{\x00}"):
+        for data in (
+            '{"watch": ["NOTES.md"]}'.encode("utf-16"),
+            '{"watch": []}'.encode("utf-16-le"),
+            b"\xfe\xff\x00{\x00}",
+        ):
             self.put(data)
             self.assert_refused("snap", mentions=("UTF-16", "UTF-8"))
 
@@ -174,13 +197,14 @@ class TestHandEditedConfigNeverTracebacks(Base):
         self.assertEqual(core_mod.load_config()["watch"], ["NOTES.md"])
         code, out, err = self.cli("snap")
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("files/NOTES.md", core_mod._git(
-            core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"))
+        self.assertIn(
+            "files/NOTES.md",
+            core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"),
+        )
         # editing the list writes plain UTF-8 back
         self.assertEqual(self.cli("watch", "--add", "OTHER.md")[0], 0)
         self.assertFalse(slurp(core_mod.CONFIG_PATH).startswith(b"\xef\xbb"))
-        self.assertEqual(core_mod.load_config()["watch"],
-                         ["NOTES.md", "OTHER.md"])
+        self.assertEqual(core_mod.load_config()["watch"], ["NOTES.md", "OTHER.md"])
 
     def test_null_means_not_set(self):
         self.put(b'{"watch": null, "unwatch": null, "other": 1}')
@@ -188,8 +212,9 @@ class TestHandEditedConfigNeverTracebacks(Base):
         self.assertEqual(self.cli("watch", "--add", "X.md")[0], 0)
         self.assertEqual(self.cli("watch", "--remove", "AGENTS.md")[0], 0)
         cfg = core_mod.load_config()
-        self.assertEqual((cfg["watch"], cfg["unwatch"], cfg["other"]),
-                         (["X.md"], ["AGENTS.md"], 1))
+        self.assertEqual(
+            (cfg["watch"], cfg["unwatch"], cfg["other"]), (["X.md"], ["AGENTS.md"], 1)
+        )
 
     def test_an_entry_the_system_cannot_look_up_is_ignored_as_before(self):
         # a path cannot hold a NUL: os.lstat and os.path.realpath raise
@@ -200,27 +225,32 @@ class TestHandEditedConfigNeverTracebacks(Base):
         for argv in (("init",), ("snap",), ("precompact",)):
             code, out, err = self.cli(*argv)
             self.assertEqual((code, err), (0, ""), (argv, out))
-        self.assertIn(os.path.join(self.proj, "NOTES.md"),
-                      core_mod.watched_paths(self.proj))
+        self.assertIn(
+            os.path.join(self.proj, "NOTES.md"), core_mod.watched_paths(self.proj)
+        )
         self.assertEqual(core_mod.unwatchable_entries(self.proj), [])
 
     def test_a_valid_config_is_still_read(self):
         self.put(b'{"watch": ["NOTES.md"], "unwatch": ["AGENTS.md"]}')
-        self.assertEqual(core_mod.watch_list(),
-                         [p for p in core_mod.DEFAULT_WATCH
-                          if p != "AGENTS.md"] + ["NOTES.md"])
+        self.assertEqual(
+            core_mod.watch_list(),
+            [p for p in core_mod.DEFAULT_WATCH if p != "AGENTS.md"] + ["NOTES.md"],
+        )
 
     def test_a_real_process_never_prints_a_traceback(self):
-        for data in (b'{"unwatch": 5}', b'{"watch": "NOTES.md"}',
-                     b'{"watch": [1]}', "{}".encode("utf-16"),
-                     b"\xff\xfe\x00"):
+        for data in (
+            b'{"unwatch": 5}',
+            b'{"watch": "NOTES.md"}',
+            b'{"watch": [1]}',
+            "{}".encode("utf-16"),
+            b"\xff\xfe\x00",
+        ):
             self.put(data)
             for argv in (("snap",), ("watch", "--add", "X.md")):
                 p = self.run_child(*argv)
                 self.assertEqual(p.returncode, 2, (data, p.stderr))
                 self.assertNotIn(b"Traceback", p.stderr)
-                self.assertEqual(len(p.stderr.strip().splitlines()), 1,
-                                 p.stderr)
+                self.assertEqual(len(p.stderr.strip().splitlines()), 1, p.stderr)
 
 
 class TestTheSizeLimitVariableNeverTracebacks(Base):
@@ -232,15 +262,22 @@ class TestTheSizeLimitVariableNeverTracebacks(Base):
             os.environ["SESSIONSTEWARD_MAX_FILE_MB"] = text
             try:
                 self.assertIsNone(core_mod.max_file_bytes(), text)
-            except OverflowError as e:   # the bug
+            except OverflowError as e:  # the bug
                 self.fail(f"{text}: {e}")
 
     def test_junk_and_ordinary_values_are_unchanged(self):
-        for text, want in (("2", 2 * 1048576), ("0", None), ("", 10485760),
-                           ("nan", 10485760), ("inf", 10485760),
-                           ("1e400", 10485760), ("9" * 400, 10485760),
-                           ("-1", 10485760),
-                           ("abc", 10485760), ("1e30", int(1e30 * 1048576))):
+        for text, want in (
+            ("2", 2 * 1048576),
+            ("0", None),
+            ("", 10485760),
+            ("nan", 10485760),
+            ("inf", 10485760),
+            ("1e400", 10485760),
+            ("9" * 400, 10485760),
+            ("-1", 10485760),
+            ("abc", 10485760),
+            ("1e30", int(1e30 * 1048576)),
+        ):
             os.environ["SESSIONSTEWARD_MAX_FILE_MB"] = text
             self.assertEqual(core_mod.max_file_bytes(), want, text)
 
@@ -257,12 +294,15 @@ class TestNoTracebackReachesTheUser(Base):
     """What no check foresaw still ends as one `error:` line, exit 1."""
 
     def test_an_unexpected_exception_is_one_line_and_exit_1(self):
-        for exc in (TypeError("boom"), ValueError("bad value"),
-                    OverflowError("too big"), UnicodeDecodeError(
-                        "utf-8", b"\xff", 0, 1, "invalid start byte"),
-                    KeyError("k"), AttributeError("no such attribute")):
-            with mock.patch.object(core_mod, "snap_report",
-                                   side_effect=exc):
+        for exc in (
+            TypeError("boom"),
+            ValueError("bad value"),
+            OverflowError("too big"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+            KeyError("k"),
+            AttributeError("no such attribute"),
+        ):
+            with mock.patch.object(core_mod, "snap_report", side_effect=exc):
                 code, out, err = self.cli("snap")
             self.assertEqual(code, 1, (exc, out, err))
             self.assertEqual(len(err.strip().splitlines()), 1, err)
@@ -271,16 +311,17 @@ class TestNoTracebackReachesTheUser(Base):
             self.assertNotIn("Traceback", err)
 
     def test_known_errors_keep_their_exit_codes(self):
-        with mock.patch.object(core_mod, "snap_report",
-                               side_effect=core_mod.StewardError("known")):
+        with mock.patch.object(
+            core_mod, "snap_report", side_effect=core_mod.StewardError("known")
+        ):
             self.assertEqual(self.cli("snap")[0], 2)
-        with mock.patch.object(core_mod, "snap_report",
-                               side_effect=OSError(28, "No space left")):
+        with mock.patch.object(
+            core_mod, "snap_report", side_effect=OSError(28, "No space left")
+        ):
             self.assertEqual(self.cli("snap")[0], 1)
 
     def test_ctrl_c_is_not_swallowed(self):
-        with mock.patch.object(core_mod, "snap_report",
-                               side_effect=KeyboardInterrupt):
+        with mock.patch.object(core_mod, "snap_report", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.cli("snap")
 
@@ -298,8 +339,14 @@ class TestWatchRefusesWhatCanNeverBeMirrored(Base):
             return None
 
     def root_spellings(self):
-        return (".", "./", "", self.proj, os.path.join(self.proj, "sub", ".."),
-                self.proj + os.sep)
+        return (
+            ".",
+            "./",
+            "",
+            self.proj,
+            os.path.join(self.proj, "sub", ".."),
+            self.proj + os.sep,
+        )
 
     def home_spellings(self):
         return ("~", "~/", "~\\", self._home, self._home + os.sep)
@@ -319,54 +366,66 @@ class TestWatchRefusesWhatCanNeverBeMirrored(Base):
 
     def test_the_project_root_is_refused_at_add(self):
         for entry in self.root_spellings():
-            self.assert_refused("watch", "--add", entry,
-                                      mentions=("project root", "watch --add"))
+            self.assert_refused(
+                "watch", "--add", entry, mentions=("project root", "watch --add")
+            )
         self.assertFalse(os.path.exists(core_mod.REPO_DIR), "touched the repo")
 
     def test_the_home_directory_is_refused_at_add(self):
         for entry in self.home_spellings():
-            self.assert_refused("watch", "--add", entry,
-                                mentions=("home directory", "watch --add"))
+            self.assert_refused(
+                "watch", "--add", entry, mentions=("home directory", "watch --add")
+            )
 
     def test_the_root_of_a_drive_is_refused_at_add(self):
-        self.assert_refused("watch", "--add", os.path.abspath(os.sep),
-                            mentions=("root of a drive", "watch --add"))
+        self.assert_refused(
+            "watch",
+            "--add",
+            os.path.abspath(os.sep),
+            mentions=("root of a drive", "watch --add"),
+        )
 
     def test_the_snapshots_folder_is_refused_at_add(self):
         # it ends in a mirror of itself, and every snap after it fails
         store = os.path.dirname(core_mod.REPO_DIR)
-        for entry in (store, core_mod.REPO_DIR,
-                      os.path.join(core_mod.REPO_DIR, "files"),
-                      "~/.sessionsteward"):
-            self.assert_refused("watch", "--add", entry,
-                                mentions=("keeps its snapshots",))
+        for entry in (
+            store,
+            core_mod.REPO_DIR,
+            os.path.join(core_mod.REPO_DIR, "files"),
+            "~/.sessionsteward",
+        ):
+            self.assert_refused(
+                "watch", "--add", entry, mentions=("keeps its snapshots",)
+            )
 
     def link(self, name, target):
         """A symlink called `name` in the project, to `target`."""
         try:
-            os.symlink(target, os.path.join(self.proj, name),
-                       target_is_directory=True)
+            os.symlink(target, os.path.join(self.proj, name), target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest("this system does not let the test make a symlink")
         return name
 
     def test_a_link_to_the_project_root_is_the_project_root(self):
         self.link("self", self.proj)
-        self.assert_refused("watch", "--add", "self",
-                            mentions=("project root", "watch --add"))
+        self.assert_refused(
+            "watch", "--add", "self", mentions=("project root", "watch --add")
+        )
 
     def test_a_link_to_the_home_directory_is_the_home_directory(self):
         # a walk of it met the snapshots folder, and so its own mirror: snap
         # died with "maximum recursion depth exceeded"
         self.link("homelink", self._home)
-        self.assert_refused("watch", "--add", "homelink",
-                            mentions=("home directory", "watch --add"))
+        self.assert_refused(
+            "watch", "--add", "homelink", mentions=("home directory", "watch --add")
+        )
 
     def test_a_link_to_the_snapshots_folder_is_refused_at_add(self):
         os.makedirs(core_mod.REPO_DIR)
         self.link("store", os.path.dirname(core_mod.REPO_DIR))
-        self.assert_refused("watch", "--add", "store",
-                            mentions=("keeps its snapshots",))
+        self.assert_refused(
+            "watch", "--add", "store", mentions=("keeps its snapshots",)
+        )
 
     def test_the_store_is_the_store_whichever_way_it_is_spelled(self):
         # your home directory reached through a link (a symlinked /home, the
@@ -379,27 +438,33 @@ class TestWatchRefusesWhatCanNeverBeMirrored(Base):
             os.symlink(real, alias, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest("this system does not let the test make a symlink")
-        with mock.patch.object(core_mod, "REPO_DIR",
-                               os.path.join(alias, "snapshots")):
-            self.assert_refused("watch", "--add",
-                                os.path.join(real, "snapshots"),
-                                mentions=("keeps its snapshots",))
-            self.assert_refused("watch", "--add", real,
-                                mentions=("keeps its snapshots",))
+        with mock.patch.object(core_mod, "REPO_DIR", os.path.join(alias, "snapshots")):
+            self.assert_refused(
+                "watch",
+                "--add",
+                os.path.join(real, "snapshots"),
+                mentions=("keeps its snapshots",),
+            )
+            self.assert_refused(
+                "watch", "--add", real, mentions=("keeps its snapshots",)
+            )
 
     def test_a_link_already_in_the_config_is_skipped_with_the_cure(self):
         write(os.path.join(self.proj, "NOTES.md"), "notes\n")
         self.link("homelink", self._home)
-        write(core_mod.CONFIG_PATH, json.dumps(
-            {"watch": ["homelink", "NOTES.md"]}), binary=False)
+        write(
+            core_mod.CONFIG_PATH,
+            json.dumps({"watch": ["homelink", "NOTES.md"]}),
+            binary=False,
+        )
         for argv in (("init",), ("snap",), ("precompact",)):
             code, out, err = self.cli(*argv)
             self.assertEqual(code, 0, (argv, out, err))
-            self.assertEqual(err.count("warning: not watching 'homelink'"), 1,
-                             err)
+            self.assertEqual(err.count("warning: not watching 'homelink'"), 1, err)
             self.assertIn("watch --remove homelink", err)
-        self.assertIn(os.path.join(self.proj, "NOTES.md"),
-                      core_mod.watched_paths(self.proj))
+        self.assertIn(
+            os.path.join(self.proj, "NOTES.md"), core_mod.watched_paths(self.proj)
+        )
 
     def test_a_link_to_an_ordinary_folder_is_still_accepted(self):
         write(os.path.join(self.proj, "docs", "plan.md"), "plan\n")
@@ -426,16 +491,25 @@ class TestWatchRefusesWhatCanNeverBeMirrored(Base):
     def test_remove_still_works_for_every_one_of_them(self):
         self.assertEqual(self.cli("init")[0], 0)
         for entry in (".", "~", "/"):
-            write(core_mod.CONFIG_PATH, json.dumps(
-                {"watch": [entry, "NOTES.md"]}), binary=False)
+            write(
+                core_mod.CONFIG_PATH,
+                json.dumps({"watch": [entry, "NOTES.md"]}),
+                binary=False,
+            )
             code, out, err = self.cli("watch", "--remove", entry)
             self.assertEqual((code, err), (0, ""), out)
             self.assertEqual(core_mod.load_config()["watch"], ["NOTES.md"])
 
     def test_ordinary_entries_are_still_accepted(self):
         write(os.path.join(self.proj, "docs", "plan.md"), "plan\n")
-        for entry in ("docs/plan.md", "docs", "NOTES.md", "~/.claude/settings.json",
-                      "../elsewhere.md", self._home + "/x.md"):
+        for entry in (
+            "docs/plan.md",
+            "docs",
+            "NOTES.md",
+            "~/.claude/settings.json",
+            "../elsewhere.md",
+            self._home + "/x.md",
+        ):
             code, out, err = self.cli("watch", "--add", entry)
             self.assertEqual((code, err), (0, ""), (entry, out))
         self.assertIn("docs/plan.md", core_mod.load_config()["watch"])
@@ -455,8 +529,7 @@ class TestAnEntryAlreadyInTheConfigIsSkippedNotFatal(Base):
         super().setUp()
         self.notes = os.path.join(self.proj, "NOTES.md")
         write(self.notes, "notes v1\n")
-        write(core_mod.CONFIG_PATH, json.dumps(
-            {"watch": [".", "~", "NOTES.md"]}))
+        write(core_mod.CONFIG_PATH, json.dumps({"watch": [".", "~", "NOTES.md"]}))
         self.assertEqual(self.cli("init")[0], 0)
 
     def warnings(self, err: str) -> list[str]:
@@ -506,8 +579,9 @@ class TestAnEntryAlreadyInTheConfigIsSkippedNotFatal(Base):
         self.assertNotIn(self.proj, paths)
         self.assertNotIn(self._home, paths)
         self.assertIn(self.notes, paths)
-        self.assertEqual([e for e, _why in core_mod.unwatchable_entries(
-            self.proj)], [".", "~"])
+        self.assertEqual(
+            [e for e, _why in core_mod.unwatchable_entries(self.proj)], [".", "~"]
+        )
 
     def test_a_real_process_is_not_a_traceback(self):
         write(self.notes, "notes v3\n")
@@ -515,8 +589,9 @@ class TestAnEntryAlreadyInTheConfigIsSkippedNotFatal(Base):
             p = self.run_child(*argv)
             self.assertEqual(p.returncode, 0, (argv, p.stderr))
             self.assertNotIn(b"Traceback", p.stderr)
-            self.assertEqual(p.stderr.decode().count("warning: not watching"),
-                             2, p.stderr)
+            self.assertEqual(
+                p.stderr.decode().count("warning: not watching"), 2, p.stderr
+            )
 
     def test_the_daemon_warns_once_and_watches_the_rest(self):
         stop = mock.Mock(sleep=mock.Mock(side_effect=KeyboardInterrupt))
@@ -526,8 +601,8 @@ class TestAnEntryAlreadyInTheConfigIsSkippedNotFatal(Base):
         self.assertEqual(len(self.warnings(err)), 2, err)
 
 
-DECOMPOSED = "cafe" + chr(0x301)      # e + combining acute: what macOS lists
-COMPOSED = "caf" + chr(0xE9)          # e-acute: what git records there
+DECOMPOSED = "cafe" + chr(0x301)  # e + combining acute: what macOS lists
+COMPOSED = "caf" + chr(0xE9)  # e-acute: what git records there
 
 
 class CaseInsensitiveLookups:
@@ -561,7 +636,7 @@ class CaseInsensitiveLookups:
         else:
             return path
         cur = base
-        for part in text[len(base):].split(os.sep):
+        for part in text[len(base) :].split(os.sep):
             if not part:
                 continue
             nxt = os.path.join(cur, part)
@@ -582,6 +657,7 @@ class CaseInsensitiveLookups:
     def __enter__(self):
         self._patches = []
         for name, func in self._real.items():
+
             def wrapper(path, *args, _func=func, **kwargs):
                 try:
                     return _func(path, *args, **kwargs)
@@ -590,6 +666,7 @@ class CaseInsensitiveLookups:
                     if other == path:
                         raise
                     return _func(other, *args, **kwargs)
+
             patch = mock.patch.object(os, name, wrapper)
             patch.start()
             self._patches.append(patch)
@@ -645,10 +722,10 @@ class EntrySpelling:
         lower = os.path.join(self._home, ".claude", "claude.md")
         write(lower, "user memory\n")
         write(os.path.join(self._home, ".claude", "rules", "r.md"), "rule\n")
-        self.ok("init", root=self._home)                      # init
+        self.ok("init", root=self._home)  # init
         first = self.log(root=self._home)[0]["sha"]
         write(lower, "user memory v2\n")
-        self.ok("snap", "-m", "v2", root=self._home)          # snap
+        self.ok("snap", "-m", "v2", root=self._home)  # snap
         self.assertIn("files/.claude/claude.md", self.head_names())
         self.assertNotIn("files/.claude/CLAUDE.md", self.head_names())
         manifest = core_mod._manifest_at("HEAD")
@@ -656,7 +733,7 @@ class EntrySpelling:
         self.assertNotIn(".claude/CLAUDE.md", manifest["files"])
         self.assert_recovers(lower, b"user memory v2\n", root=self._home)  # undo
         write(lower, "- clobbered\n")
-        self.ok("restore", first, root=self._home)            # restore
+        self.ok("restore", first, root=self._home)  # restore
         self.assertEqual(slurp(lower), b"user memory\n")
 
     # (b) the file is Style.md, the entry says style.md
@@ -685,18 +762,19 @@ class EntrySpelling:
         self.ok("snap", "-m", "named")
         named = self.log()[0]["sha"]
         os.rename(style, os.path.join(self.rules, "tmp.md"))
-        os.rename(os.path.join(self.rules, "tmp.md"),
-                  os.path.join(self.rules, "style.md"))
-        write(self.claude, "- clobbered\n")      # the point: this comes back
-        self.ok("snap", "-m", "renamed")                      # snap
+        os.rename(
+            os.path.join(self.rules, "tmp.md"), os.path.join(self.rules, "style.md")
+        )
+        write(self.claude, "- clobbered\n")  # the point: this comes back
+        self.ok("snap", "-m", "renamed")  # snap
         renamed = self.log()[0]["sha"]
         names = self.head_names()
         self.assertIn("files/.claude/rules/style.md", names)
         self.assertNotIn("files/.claude/rules/Style.md", names)
-        self.ok("undo")                                       # undo
+        self.ok("undo")  # undo
         self.assertEqual(slurp(self.claude), b"# Project\n\nBe helpful.\n")
         write(self.claude, "- clobbered again\n")
-        self.ok("restore", named)                             # restore
+        self.ok("restore", named)  # restore
         self.assertEqual(slurp(self.claude), b"# Project\n\nBe helpful.\n")
         self.ok("restore", renamed)
         self.assertEqual(slurp(self.claude), b"- clobbered\n")
@@ -714,8 +792,9 @@ class EntrySpelling:
         self.ok("watch", "--add", ".claude/rules/Style.md")
         self.ok("snap", "-m", "named")
         os.rename(style, os.path.join(self.rules, "tmp.md"))
-        os.rename(os.path.join(self.rules, "tmp.md"),
-                  os.path.join(self.rules, "style.md"))
+        os.rename(
+            os.path.join(self.rules, "tmp.md"), os.path.join(self.rules, "style.md")
+        )
         self.assert_recovers(self.claude, b"# Project\n\nBe helpful.\n")
 
     # (d) beyond the panel's list: a DIRECTORY entry in the other case,
@@ -741,12 +820,13 @@ class EntrySpelling:
     def test_the_same_file_named_twice_in_two_cases_is_one_entry(self):
         write(os.path.join(self.rules, "Style.md"), "style\n")
         self.ok("init")
-        self.ok("watch", "--add", ".claude/rules/style.md",
-                ".claude/RULES/STYLE.MD")
+        self.ok("watch", "--add", ".claude/rules/style.md", ".claude/RULES/STYLE.MD")
         self.ok("snap", "-m", "twins")
         manifest = core_mod._manifest_at("HEAD")
-        self.assertEqual(sorted(manifest["files"]),
-                         [".claude", ".claude/rules/Style.md", "CLAUDE.md"])
+        self.assertEqual(
+            sorted(manifest["files"]),
+            [".claude", ".claude/rules/Style.md", "CLAUDE.md"],
+        )
         self.assert_recovers(self.claude, b"# Project\n\nBe helpful.\n")
 
     def test_an_exact_spelling_is_recorded_as_it_always_was(self):
@@ -754,32 +834,38 @@ class EntrySpelling:
         self.ok("init")
         self.ok("watch", "--add", ".claude/rules/Style.md")
         self.ok("snap", "-m", "exact")
-        self.assertEqual(sorted(core_mod._manifest_at("HEAD")["files"]),
-                         [".claude", ".claude/rules/Style.md", "CLAUDE.md"])
+        self.assertEqual(
+            sorted(core_mod._manifest_at("HEAD")["files"]),
+            [".claude", ".claude/rules/Style.md", "CLAUDE.md"],
+        )
 
     def test_an_entry_outside_the_project_is_recorded_as_spelled_on_disk(self):
         outside = os.path.join(self._tmp, "Outside", "Notes.md")
         write(outside, "outside\n")
-        self.ok("watch", "--add", outside.replace("Outside", "outside")
-                .replace("Notes.md", "notes.md"))
+        self.ok(
+            "watch",
+            "--add",
+            outside.replace("Outside", "outside").replace("Notes.md", "notes.md"),
+        )
         self.ok("init")
         write(outside, "outside v2\n")
         self.ok("snap", "-m", "outside")
         files = core_mod._manifest_at("HEAD")["files"]
         self.assertIn(outside, files.values())
-        self.assertEqual([p for p in files.values()
-                          if p.casefold() == outside.casefold()], [outside])
+        self.assertEqual(
+            [p for p in files.values() if p.casefold() == outside.casefold()], [outside]
+        )
         self.assert_recovers(outside, b"outside v2\n")
-
 
     # What is left of the wedge: the spelling the watch list has is not the
     # one the file system gives (the old behaviour, put back by hand).
     @contextlib.contextmanager
     def spelled_as_typed(self):
         with mock.patch.object(
-                core_mod, "_on_disk_spelling",
-                lambda path, project_root, listings=None:
-                    os.path.abspath(path)):
+            core_mod,
+            "_on_disk_spelling",
+            lambda path, project_root, listings=None: os.path.abspath(path),
+        ):
             yield
 
     def wedge(self):
@@ -807,13 +893,15 @@ class EntrySpelling:
         _entry, _err = self.wedge()
         head = core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip()
         with self.spelled_as_typed():
-            self.assertEqual(self.run_ci("snap")[0], 2)   # still refused
-        self.assertEqual(core_mod._git(core_mod.REPO_DIR, "rev-parse",
-                                       "HEAD").strip(), head)
-        self.ok("snap", "-m", "healed")                    # the new version
+            self.assertEqual(self.run_ci("snap")[0], 2)  # still refused
+        self.assertEqual(
+            core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip(), head
+        )
+        self.ok("snap", "-m", "healed")  # the new version
         self.assertIn("files/.claude/rules/Style.md", self.head_names())
-        self.assertNotEqual(core_mod._git(core_mod.REPO_DIR, "rev-parse",
-                                          "HEAD").strip(), head)
+        self.assertNotEqual(
+            core_mod._git(core_mod.REPO_DIR, "rev-parse", "HEAD").strip(), head
+        )
 
     def test_a_snapshot_spelled_as_the_watch_list_had_it_restores_in_place(self):
         # an older version recorded the entry as typed (notes.md); the file
@@ -829,8 +917,7 @@ class EntrySpelling:
         notes = os.path.join(self.proj, "Notes.md")
         with self.ci():
             # the live files are that snapshot, as far as content goes
-            self.assertEqual(core_mod.current_position(self.log(), self.proj),
-                             0)
+            self.assertEqual(core_mod.current_position(self.log(), self.proj), 0)
         write(notes, "- clobbered\n")
         self.ok("restore", typed)
         self.assertEqual(slurp(notes), b"notes v1\n")
@@ -844,21 +931,21 @@ class EntrySpelling:
         with self.ci():
             self.assertEqual(
                 spell(os.path.join(self.proj, "docs", "plan.txt"), self.proj),
-                os.path.join(self.proj, "Docs", "Plan.TXT"))
+                os.path.join(self.proj, "Docs", "Plan.TXT"),
+            )
             # a name that is not there, and what follows it, stay as typed
             self.assertEqual(
-                spell(os.path.join(self.proj, "docs", "gone", "X.md"),
-                      self.proj),
-                os.path.join(self.proj, "Docs", "gone", "X.md"))
+                spell(os.path.join(self.proj, "docs", "gone", "X.md"), self.proj),
+                os.path.join(self.proj, "Docs", "gone", "X.md"),
+            )
             # the anchor is how the project is identified: never respelled
             self.assertEqual(spell(self.proj, self.proj), self.proj)
             # the same names, asked for twice, are listed once
             listings = {}
-            spell(os.path.join(self.proj, "docs", "plan.txt"), self.proj,
-                  listings)
-            self.assertEqual(sorted(listings),
-                             sorted([self.proj,
-                                     os.path.join(self.proj, "Docs")]))
+            spell(os.path.join(self.proj, "docs", "plan.txt"), self.proj, listings)
+            self.assertEqual(
+                sorted(listings), sorted([self.proj, os.path.join(self.proj, "Docs")])
+            )
 
 
 class TestEntrySpellingEmulated(EntrySpelling, Base):
@@ -879,10 +966,12 @@ def _folds_composition() -> bool:
         _isolate._rmtree(d)
 
 
-@unittest.skipUnless(_folds_composition(),
-                     "needs a lookup that finds a decomposed name under "
-                     "its composed spelling (macOS, or the emulation off "
-                     "Windows): NTFS does no Unicode normalisation")
+@unittest.skipUnless(
+    _folds_composition(),
+    "needs a lookup that finds a decomposed name under "
+    "its composed spelling (macOS, or the emulation off "
+    "Windows): NTFS does no Unicode normalisation",
+)
 class TestEntryComposition(Base):
     """The same wedge with a name spelled composed in the watch list and
     decomposed on disk (macOS lists names decomposed and finds either). Only
@@ -893,26 +982,26 @@ class TestEntryComposition(Base):
         write(os.path.join(rules, DECOMPOSED + ".md"), "cafe\n")
         with CaseInsensitiveLookups(self._tmp):
             self.assertEqual(self.cli("init")[0], 0)
-            code, out, err = self.cli("watch", "--add",
-                                      f".claude/rules/{COMPOSED}.md")
+            code, out, err = self.cli("watch", "--add", f".claude/rules/{COMPOSED}.md")
             self.assertEqual(code, 0, out + err)
             code, out, err = self.cli("snap", "-m", "typed composed")
             self.assertEqual(code, 0, out + err)
         files = core_mod._manifest_at("HEAD")["files"]
         self.assertEqual(
-            sorted(rel for rel in files if rel.endswith(".md")
-                   and "rules" in rel),
-            [f".claude/rules/{DECOMPOSED}.md"])
+            sorted(rel for rel in files if rel.endswith(".md") and "rules" in rel),
+            [f".claude/rules/{DECOMPOSED}.md"],
+        )
         write(os.path.join(rules, DECOMPOSED + ".md"), "- clobbered\n")
         with CaseInsensitiveLookups(self._tmp):
             self.assertEqual(self.cli("undo")[0], 0)
-        self.assertEqual(slurp(os.path.join(rules, DECOMPOSED + ".md")),
-                         b"cafe\n")
+        self.assertEqual(slurp(os.path.join(rules, DECOMPOSED + ".md")), b"cafe\n")
 
 
-@unittest.skipUnless(case_insensitive(tempfile.gettempdir()),
-                     "needs a case-insensitive file system (Windows, macOS; "
-                     "on Linux point TMPDIR at e.g. a ciopfs mount)")
+@unittest.skipUnless(
+    case_insensitive(tempfile.gettempdir()),
+    "needs a case-insensitive file system (Windows, macOS; "
+    "on Linux point TMPDIR at e.g. a ciopfs mount)",
+)
 class TestEntrySpellingOnARealCaseInsensitiveFileSystem(EntrySpelling, Base):
     def ci(self):
         return contextlib.nullcontext()
@@ -927,7 +1016,7 @@ class TestAFileYouNamedIsNotReportedAsLeftOut(Base):
 
     def setUp(self):
         super().setUp()
-        os.environ["SESSIONSTEWARD_MAX_FILE_MB"] = "0.001"    # 1048 bytes
+        os.environ["SESSIONSTEWARD_MAX_FILE_MB"] = "0.001"  # 1048 bytes
         self.addCleanup(os.environ.pop, "SESSIONSTEWARD_MAX_FILE_MB", None)
         self.claude = os.path.join(self.proj, "CLAUDE.md")
         self.dot = os.path.join(self.proj, ".claude")
@@ -984,8 +1073,13 @@ class TestARestoreNeverWidensPermissions(Base):
     bits - minus any the live path has lost since, so it is never more open
     than either."""
 
-    PATHS = (".claude", ".claude/secret.json", ".claude/skills",
-             ".claude/skills/x.md", "CLAUDE.local.md")
+    PATHS = (
+        ".claude",
+        ".claude/secret.json",
+        ".claude/skills",
+        ".claude/skills/x.md",
+        "CLAUDE.local.md",
+    )
 
     def setUp(self):
         super().setUp()
@@ -999,10 +1093,13 @@ class TestARestoreNeverWidensPermissions(Base):
         write(self.secret, '{"token": "abc"}\n')
         write(self.skill, "skill\n")
         write(self.local, "private\n")
-        self.expected = {".claude": 0o700, ".claude/secret.json": 0o600,
-                         ".claude/skills": 0o750,
-                         ".claude/skills/x.md": 0o640,
-                         "CLAUDE.local.md": 0o600}
+        self.expected = {
+            ".claude": 0o700,
+            ".claude/secret.json": 0o600,
+            ".claude/skills": 0o750,
+            ".claude/skills/x.md": 0o640,
+            "CLAUDE.local.md": 0o600,
+        }
         self.set_modes(self.expected)
 
     def set_modes(self, modes):
@@ -1010,9 +1107,10 @@ class TestARestoreNeverWidensPermissions(Base):
             os.chmod(os.path.join(self.proj, *rel.split("/")), modes[rel])
 
     def modes(self, rels=None):
-        return {rel: stat.S_IMODE(os.stat(
-                    os.path.join(self.proj, *rel.split("/"))).st_mode)
-                for rel in (rels or self.PATHS)}
+        return {
+            rel: stat.S_IMODE(os.stat(os.path.join(self.proj, *rel.split("/"))).st_mode)
+            for rel in (rels or self.PATHS)
+        }
 
     def ok(self, *argv):
         code, out, err = self.cli(*argv)
@@ -1021,7 +1119,7 @@ class TestARestoreNeverWidensPermissions(Base):
 
     def test_a_folder_comes_back_as_private_as_it_was(self):
         self.ok("init")
-        write(self.secret, '{"token": "clobbered"}\n')   # in place
+        write(self.secret, '{"token": "clobbered"}\n')  # in place
         self.ok("snap", "-m", "clobbered")
         self.ok("undo")
         self.assertEqual(slurp(self.secret), b'{"token": "abc"}\n')
@@ -1030,10 +1128,11 @@ class TestARestoreNeverWidensPermissions(Base):
     def test_files_the_agent_wrote_again_are_private_again(self):
         self.ok("init")
         os.remove(self.secret)
-        write(self.secret, "new\n")                  # 0644 under this umask
-        os.remove(self.local)                        # gone altogether
-        self.assertEqual(self.modes([".claude/secret.json"]),
-                         {".claude/secret.json": 0o644})
+        write(self.secret, "new\n")  # 0644 under this umask
+        os.remove(self.local)  # gone altogether
+        self.assertEqual(
+            self.modes([".claude/secret.json"]), {".claude/secret.json": 0o644}
+        )
         self.ok("undo")
         self.assertEqual(slurp(self.secret), b'{"token": "abc"}\n')
         self.assertEqual(slurp(self.local), b"private\n")
@@ -1049,7 +1148,7 @@ class TestARestoreNeverWidensPermissions(Base):
 
     def test_a_path_you_tightened_since_is_not_loosened(self):
         notes = os.path.join(self.dot, "notes.md")
-        write(notes, "notes\n")                      # 0644: nothing recorded
+        write(notes, "notes\n")  # 0644: nothing recorded
         self.ok("init")
         os.chmod(notes, 0o600)
         write(notes, "clobbered\n")
@@ -1064,9 +1163,10 @@ class TestARestoreNeverWidensPermissions(Base):
         write(self.skill, "clobbered\n")
         self.ok("undo")
         self.assertEqual(slurp(self.skill), b"skill\n")
-        self.assertEqual(self.modes([".claude/skills", ".claude/skills/x.md"]),
-                         {".claude/skills": 0o755,
-                          ".claude/skills/x.md": 0o644})
+        self.assertEqual(
+            self.modes([".claude/skills", ".claude/skills/x.md"]),
+            {".claude/skills": 0o755, ".claude/skills/x.md": 0o644},
+        )
 
     def test_an_executable_stays_executable_and_no_more_open(self):
         hook = os.path.join(self.dot, "hook.sh")
@@ -1094,14 +1194,25 @@ class TestARestoreNeverWidensPermissions(Base):
         manifest = core_mod._manifest_at("HEAD")
         self.assertEqual(
             manifest["modes"],
-            {".claude": "0700", ".claude/secret.json": "0600",
-             ".claude/skills": "0750", ".claude/skills/x.md": "0640",
-             "CLAUDE.local.md": "0600"})
+            {
+                ".claude": "0700",
+                ".claude/secret.json": "0600",
+                ".claude/skills": "0750",
+                ".claude/skills/x.md": "0640",
+                "CLAUDE.local.md": "0600",
+            },
+        )
         self.assertEqual(list(manifest["modes"]), sorted(manifest["modes"]))
         # an ordinary tree adds nothing to the manifest
-        self.set_modes({".claude": 0o755, ".claude/secret.json": 0o644,
-                        ".claude/skills": 0o755, ".claude/skills/x.md": 0o644,
-                        "CLAUDE.local.md": 0o644})
+        self.set_modes(
+            {
+                ".claude": 0o755,
+                ".claude/secret.json": 0o644,
+                ".claude/skills": 0o755,
+                ".claude/skills/x.md": 0o644,
+                "CLAUDE.local.md": 0o644,
+            }
+        )
         self.ok("snap", "-m", "ordinary")
         self.assertNotIn("modes", core_mod._manifest_at("HEAD"))
 
@@ -1116,11 +1227,17 @@ class TestARestoreNeverWidensPermissions(Base):
 
     def test_unreadable_entries_in_the_manifest_are_ignored(self):
         self.ok("init")
-        bad = self.forge_commit("hand-edited", edit_manifest=lambda m:
-                                m.update(modes={".claude": "banana",
-                                                ".claude/secret.json": 5,
-                                                "CLAUDE.local.md": None,
-                                                ".claude/skills": "0o9"}))
+        bad = self.forge_commit(
+            "hand-edited",
+            edit_manifest=lambda m: m.update(
+                modes={
+                    ".claude": "banana",
+                    ".claude/secret.json": 5,
+                    "CLAUDE.local.md": None,
+                    ".claude/skills": "0o9",
+                }
+            ),
+        )
         write(self.secret, '{"token": "clobbered"}\n')
         self.ok("restore", bad)
         self.assertEqual(slurp(self.secret), b'{"token": "abc"}\n')
@@ -1149,16 +1266,24 @@ class TestADecomposedNameIsTheFileGitRecordedComposed(Base):
         """What git does on a Mac: the newest snapshot, its names composed
         (replaced in place, so the history keeps one commit per state)."""
         repo = core_mod.REPO_DIR
-        for root, dirs, names in os.walk(os.path.join(repo, "files"),
-                                         topdown=False):
+        for root, dirs, names in os.walk(os.path.join(repo, "files"), topdown=False):
             for name in names + dirs:
                 composed = unicodedata.normalize("NFC", name)
                 if composed != name:
-                    os.rename(os.path.join(root, name),
-                              os.path.join(root, composed))
+                    os.rename(os.path.join(root, name), os.path.join(root, composed))
         core_mod._git(repo, "add", "-A", "-f")
-        core_mod._git(repo, "-c", "user.name=t", "-c", "user.email=t@t",
-                      "commit", "-q", "--amend", "--no-edit", "--allow-empty")
+        core_mod._git(
+            repo,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--amend",
+            "--no-edit",
+            "--allow-empty",
+        )
         return core_mod._git(repo, "rev-parse", "HEAD").strip()
 
     def snapped(self):
@@ -1167,12 +1292,12 @@ class TestADecomposedNameIsTheFileGitRecordedComposed(Base):
 
     def test_the_live_files_still_are_that_snapshot(self):
         self.snapped()
-        names = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r",
-                              "--name-only", "HEAD")
+        names = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD")
         self.assertIn(COMPOSED + ".md", names)
         self.assertEqual(core_mod.current_position(self.log(), self.proj), 0)
-        self.assertTrue(core_mod.worktree_matches_snapshot(
-            self.log()[0]["sha"], self.proj))
+        self.assertTrue(
+            core_mod.worktree_matches_snapshot(self.log()[0]["sha"], self.proj)
+        )
 
     def test_undo_steps_back_from_there_instead_of_snapshotting_again(self):
         self.snapped()
@@ -1184,8 +1309,9 @@ class TestADecomposedNameIsTheFileGitRecordedComposed(Base):
         self.assertEqual(code, 0, out + err)
         # no "pre-undo" snapshot: the files were that snapshot all along
         self.assertEqual([s["sha"] for s in self.log()], before)
-        self.assertEqual(slurp(os.path.join(self.proj, "CLAUDE.md")),
-                         b"# Project\n\nBe helpful.\n")
+        self.assertEqual(
+            slurp(os.path.join(self.proj, "CLAUDE.md")), b"# Project\n\nBe helpful.\n"
+        )
 
     def test_a_restore_finds_the_folder_unchanged(self):
         sha = self.snapped()
@@ -1221,10 +1347,8 @@ class TestADecomposedNameIsTheFileGitRecordedComposed(Base):
         self.assertFalse(same({decomposed: blob}, {composed: "b" * 40}))
         self.assertFalse(same({decomposed: blob}, {"/p/other": blob}))
         # both spellings on one side are two files; the other side has one
-        self.assertFalse(same({decomposed: blob, composed: blob},
-                              {composed: blob}))
-        self.assertFalse(same({composed: blob},
-                              {decomposed: blob, composed: blob}))
+        self.assertFalse(same({decomposed: blob, composed: blob}, {composed: blob}))
+        self.assertFalse(same({composed: blob}, {decomposed: blob, composed: blob}))
 
 
 if __name__ == "__main__":

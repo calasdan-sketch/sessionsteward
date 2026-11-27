@@ -34,3 +34,11 @@ Changelog = "https://github.com/calasdan-sketch/sessionsteward/blob/main/CHANGEL
 
 [project.scripts]
 sessionsteward = "sessionsteward.cli:main"
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+# E501: long strings/URLs are left alone; the formatter wraps code.
+ignore = ["E501"]

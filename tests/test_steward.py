@@ -13,7 +13,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from . import _isolate  # noqa: F401  (first: a private temp directory)
 except ImportError:
     import _isolate  # noqa: F401
@@ -74,8 +74,11 @@ def make_project() -> str:
 def run_cli(*argv) -> tuple[int, str]:
     buf = io.StringIO()
     with redirect_stdout(buf):
-        code = cli_mod.main(["--root", argv[0], *argv[1:]] if argv and
-                            not argv[0].startswith("-") else list(argv))
+        code = cli_mod.main(
+            ["--root", argv[0], *argv[1:]]
+            if argv and not argv[0].startswith("-")
+            else list(argv)
+        )
     return code, buf.getvalue()
 
 
@@ -180,8 +183,7 @@ class TestSteward(unittest.TestCase):
         # undo to v2: SCRATCH.md didn't exist in v1... restore v2 sha
         snaps = core_mod.log()
         v2 = next(s for s in snaps if s["message"] == "v2")["sha"]
-        restored = core_mod.restore(
-            v2, trash_dir=os.path.join(self._tmp, "trash"))
+        restored = core_mod.restore(v2, trash_dir=os.path.join(self._tmp, "trash"))
         self.assertTrue(any("SCRATCH.md" in r for r in restored))
         self.assertTrue(os.path.exists(newfile))
 
@@ -254,8 +256,7 @@ class TestSteward(unittest.TestCase):
         code, out = self._cli("undo")
         self.assertEqual(code, 0)
         self.assertIn("only one snapshot", out)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertNotIn("pre-undo", messages)
 
     def test_restore_init_commit_clean_message(self):
@@ -298,8 +299,7 @@ class TestSteward(unittest.TestCase):
         with open(claude_b) as f:
             self.assertIn("B edited", f.read())
         # clean-state undo must not leave a spurious pre-undo commit
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=proj_a)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=proj_a)]
         self.assertNotIn("pre-undo", messages)
 
     def test_cross_project_restore_fails_clean(self):
@@ -308,9 +308,11 @@ class TestSteward(unittest.TestCase):
         self._cli_root(proj_a, "init")
         self._cli_root(proj_a, "snap", "-m", "A-v1")
         self._cli_root(proj_b, "snap", "-m", "B-v1")
-        b_sha = next(s["sha"] for s in
-                     core_mod.log(50, project_root=proj_b)
-                     if s["message"] == "B-v1")
+        b_sha = next(
+            s["sha"]
+            for s in core_mod.log(50, project_root=proj_b)
+            if s["message"] == "B-v1"
+        )
 
         claude_a = os.path.join(proj_a, "CLAUDE.md")
         claude_b = os.path.join(proj_b, "CLAUDE.md")
@@ -358,8 +360,9 @@ class TestSteward(unittest.TestCase):
             self.assertIn("Be helpful.", f.read())
         # ... and B is completely untouched: file still on disk, nothing
         # of B's in trash.
-        self.assertTrue(os.path.exists(agents_b),
-                        "B's watched file was trashed by A's undo")
+        self.assertTrue(
+            os.path.exists(agents_b), "B's watched file was trashed by A's undo"
+        )
         with open(agents_b) as f:
             self.assertIn("# B agents", f.read())
         trashed = []
@@ -384,24 +387,27 @@ class TestSteward(unittest.TestCase):
         self._cli("snap", "-m", "v2")
         v1 = core_mod.log(50, project_root=self.proj)[-1]["sha"]  # init snap
         trash = os.path.join(self._tmp, "trash")
-        restored = core_mod.restore(v1, trash_dir=trash,
-                                    project_root=self.proj)
+        restored = core_mod.restore(v1, trash_dir=trash, project_root=self.proj)
         # snapshot state restored ...
         self.assertFalse(os.path.exists(newfile))
-        self.assertTrue(os.path.exists(
-            os.path.join(self.proj, ".claude", "settings.json")))
+        self.assertTrue(
+            os.path.exists(os.path.join(self.proj, ".claude", "settings.json"))
+        )
         # ... and the old directory landed in trash, not rmtree'd
         trashed = []
         for root, _, files in os.walk(trash):
             trashed.extend(os.path.join(root, fn) for fn in files)
-        self.assertTrue(any("newfile.txt" in t for t in trashed),
-                        f"old dir not found in trash: {trashed}")
+        self.assertTrue(
+            any("newfile.txt" in t for t in trashed),
+            f"old dir not found in trash: {trashed}",
+        )
         self.assertTrue(any("moved" in r for r in restored))
 
     def test_dir_restore_failed_extract_leaves_live_dir(self):
         # Regression: the live dir was moved to trash BEFORE checking the
         # extract worked; a bad/failed extract then lost it entirely.
         from unittest import mock
+
         self._cli("init")
         self._cli("snap", "-m", "v1")
         live = os.path.join(self.proj, ".claude")
@@ -415,20 +421,22 @@ class TestSteward(unittest.TestCase):
         def broken_archive(cmd, *a, **kw):
             if "archive" in cmd:
                 return core_mod.subprocess.CompletedProcess(
-                    cmd, 0, b"not a tar stream", b"")
+                    cmd, 0, b"not a tar stream", b""
+                )
             return real_run(cmd, *a, **kw)
 
         with mock.patch.object(core_mod.subprocess, "run", broken_archive):
             restored = core_mod.restore(
-                v1, trash_dir=os.path.join(self._tmp, "trash"),
-                project_root=self.proj)
+                v1, trash_dir=os.path.join(self._tmp, "trash"), project_root=self.proj
+            )
         with open(newfile) as f:
             self.assertEqual(f.read(), "live work\n")
         self.assertTrue(any(r.startswith("skipped") for r in restored))
         self.assertFalse(os.path.exists(os.path.join(self._tmp, "trash")))
         # no staging dir left behind in the project
-        self.assertEqual([n for n in os.listdir(self.proj)
-                          if n.startswith(".steward-restore-")], [])
+        self.assertEqual(
+            [n for n in os.listdir(self.proj) if n.startswith(".steward-restore-")], []
+        )
 
     def test_crlf_restores_byte_identical(self):
         # Windows users commonly have core.autocrlf=true globally; the
@@ -441,8 +449,10 @@ class TestSteward(unittest.TestCase):
         self.addCleanup(_restore_var, "GIT_CONFIG_GLOBAL", old)
         claude = os.path.join(self.proj, "CLAUDE.md")
         nested = os.path.join(self.proj, ".claude", "notes.md")
-        want = {claude: b"# Project\r\n\r\nBe helpful.\r\n",
-                nested: b"mixed\r\nendings\nhere\r\n"}
+        want = {
+            claude: b"# Project\r\n\r\nBe helpful.\r\n",
+            nested: b"mixed\r\nendings\nhere\r\n",
+        }
         for p, data in want.items():
             with open(p, "wb") as f:
                 f.write(data)
@@ -492,9 +502,11 @@ class TestSteward(unittest.TestCase):
         self.assertEqual(code, 0)
         with open(claude) as f:
             self.assertIn("Be helpful.", f.read())  # back to v1
-        pre_undo = next(s["sha"] for s in
-                        core_mod.log(50, project_root=self.proj)
-                        if s["message"] == "pre-undo")
+        pre_undo = next(
+            s["sha"]
+            for s in core_mod.log(50, project_root=self.proj)
+            if s["message"] == "pre-undo"
+        )
         code, _ = self._cli("restore", pre_undo[:7])
         self.assertEqual(code, 0)
         with open(claude) as f:
@@ -509,9 +521,11 @@ class TestSteward(unittest.TestCase):
         with open(claude, "w") as f:
             f.write("v2 content\n")
         self._cli("snap", "-m", "v2")
-        v2 = next(s["sha"] for s in
-                  core_mod.log(50, project_root=self.proj)
-                  if s["message"] == "v2")
+        v2 = next(
+            s["sha"]
+            for s in core_mod.log(50, project_root=self.proj)
+            if s["message"] == "v2"
+        )
         self._cli("undo")
         with open(claude) as f:
             self.assertIn("Be helpful.", f.read())  # back to v1
@@ -533,18 +547,26 @@ class TestSteward(unittest.TestCase):
     def test_install_hooks_write_merges(self):
         settings_path = os.path.join(self._tmp, "settings.json")
         with open(settings_path, "w") as f:
-            json.dump({"theme": "dark",
-                       "hooks": {"Stop": [{"matcher": "",
-                                           "hooks": [{"type": "command",
-                                                      "command": "echo stop"}]}]}},
-                      f)
+            json.dump(
+                {
+                    "theme": "dark",
+                    "hooks": {
+                        "Stop": [
+                            {
+                                "matcher": "",
+                                "hooks": [{"type": "command", "command": "echo stop"}],
+                            }
+                        ]
+                    },
+                },
+                f,
+            )
         core_mod.write_hooks_file(settings_path)
         with open(settings_path) as f:
             merged = json.load(f)
         # existing settings preserved
         self.assertEqual(merged["theme"], "dark")
-        self.assertEqual(merged["hooks"]["Stop"][0]["hooks"][0]["command"],
-                         "echo stop")
+        self.assertEqual(merged["hooks"]["Stop"][0]["hooks"][0]["command"], "echo stop")
         # our hooks added
         cmds = json.dumps(merged["hooks"])
         self.assertIn("-m sessionsteward precompact", cmds)
@@ -561,34 +583,51 @@ class TestSteward(unittest.TestCase):
         # no venv). Hooks must run this interpreter by absolute path.
         import shlex
         import sys
-        for cmd in (core_mod.HOOK_PRECOMPACT_CMD,
-                    core_mod.HOOK_SESSIONSTART_CMD):
+
+        for cmd in (core_mod.HOOK_PRECOMPACT_CMD, core_mod.HOOK_SESSIONSTART_CMD):
             self.assertFalse(cmd.startswith("sessionsteward"), cmd)
             if os.name == "nt":
                 self.assertTrue(cmd.startswith(f'"{sys.executable}" '), cmd)
             else:
-                self.assertEqual(shlex.split(cmd)[:3],
-                                 [sys.executable, "-m", "sessionsteward"])
+                self.assertEqual(
+                    shlex.split(cmd)[:3], [sys.executable, "-m", "sessionsteward"]
+                )
 
     def test_hook_cmd_quotes_paths_with_spaces(self):
         from unittest import mock
+
         exe = r"C:\Program Files\Python 3\python.exe"
-        with mock.patch.object(core_mod.sys, "executable", exe), \
-                mock.patch.object(core_mod.os, "name", "nt"):
-            self.assertEqual(core_mod._self_cmd(),
-                             f'"{exe}" -m sessionsteward')
+        with (
+            mock.patch.object(core_mod.sys, "executable", exe),
+            mock.patch.object(core_mod.os, "name", "nt"),
+        ):
+            self.assertEqual(core_mod._self_cmd(), f'"{exe}" -m sessionsteward')
 
     def test_install_hooks_upgrades_legacy_bare_command(self):
         settings_path = os.path.join(self._tmp, "settings.json")
         with open(settings_path, "w") as f:
-            json.dump({"hooks": {"PreCompact": [{"matcher": "", "hooks": [
-                {"type": "command",
-                 "command": "sessionsteward precompact"}]}]}}, f)
+            json.dump(
+                {
+                    "hooks": {
+                        "PreCompact": [
+                            {
+                                "matcher": "",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": "sessionsteward precompact",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                },
+                f,
+            )
         core_mod.write_hooks_file(settings_path)
         with open(settings_path) as f:
             pre = json.load(f)["hooks"]["PreCompact"]
-        self.assertEqual(core_mod._hook_commands(pre),
-                         [core_mod.HOOK_PRECOMPACT_CMD])
+        self.assertEqual(core_mod._hook_commands(pre), [core_mod.HOOK_PRECOMPACT_CMD])
 
     # ---- round-2 release-panel regressions ----
 
@@ -614,10 +653,10 @@ class TestSteward(unittest.TestCase):
         with mock.patch.object(core_mod.time, "time", seconds_later):
             self._cli("precompact")
             self._cli("snap", "-m", "session start")
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
-        self.assertEqual(messages, ["pre-compaction snapshot", "good",
-                                    "initial snapshot"])
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
+        self.assertEqual(
+            messages, ["pre-compaction snapshot", "good", "initial snapshot"]
+        )
         self.assertNotIn("at", core_mod._manifest_at("HEAD"))
         code, _ = self._cli("undo")
         self.assertEqual(code, 0)
@@ -652,8 +691,7 @@ class TestSteward(unittest.TestCase):
             self.assertIn("Be helpful.", f.read())
         with open(greek, encoding="utf-8") as f:
             self.assertEqual(f.read(), "rule\n" * 30)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertNotIn("pre-undo", messages)
 
     def test_watch_add_keeps_defaults(self):
@@ -671,14 +709,11 @@ class TestSteward(unittest.TestCase):
         self.assertIn("CLAUDE.md", out)
         names = {os.path.basename(p) for p in core_mod.watched_paths(self.proj)}
         self.assertEqual(names, {"CLAUDE.md", ".claude", "NOTES.md"})
-        self.assertIn(os.path.abspath(user_mem),
-                      core_mod.watched_paths(self.proj))
-        self.assertEqual(core_mod.watch_list(),
-                         core_mod.DEFAULT_WATCH + ["NOTES.md"])
+        self.assertIn(os.path.abspath(user_mem), core_mod.watched_paths(self.proj))
+        self.assertEqual(core_mod.watch_list(), core_mod.DEFAULT_WATCH + ["NOTES.md"])
         # adding a path twice, or a default, never duplicates
         self._cli("watch", "--add", "NOTES.md", "CLAUDE.md")
-        self.assertEqual(core_mod.watch_list(),
-                         core_mod.DEFAULT_WATCH + ["NOTES.md"])
+        self.assertEqual(core_mod.watch_list(), core_mod.DEFAULT_WATCH + ["NOTES.md"])
 
     def test_watch_remove_drops_default_or_extra(self):
         self._cli("init")
@@ -687,12 +722,15 @@ class TestSteward(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("AGENTS.md", out)
         self.assertNotIn("NOTES.md", out)
-        self.assertEqual(core_mod.watch_list(),
-                         [p for p in core_mod.DEFAULT_WATCH if p != "AGENTS.md"])
+        self.assertEqual(
+            core_mod.watch_list(),
+            [p for p in core_mod.DEFAULT_WATCH if p != "AGENTS.md"],
+        )
         with open(os.path.join(self.proj, "AGENTS.md"), "w") as f:
             f.write("agents\n")
-        self.assertNotIn(os.path.join(self.proj, "AGENTS.md"),
-                         core_mod.watched_paths(self.proj))
+        self.assertNotIn(
+            os.path.join(self.proj, "AGENTS.md"), core_mod.watched_paths(self.proj)
+        )
         # and a removed default can be re-added
         self._cli("watch", "--add", "AGENTS.md")
         self.assertEqual(core_mod.watch_list(), core_mod.DEFAULT_WATCH)
@@ -763,8 +801,7 @@ class TestSteward(unittest.TestCase):
             f.write("nuked\n")
         code, out = self._cli("snap", "-m", "v2")  # must not raise
         self.assertEqual(code, 0)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         # init already took the first snapshot, so "v1" was a no-op
         self.assertEqual(messages[:2], ["v2", "initial snapshot"])
         code, _ = self._cli("undo")
@@ -790,19 +827,19 @@ class TestSteward(unittest.TestCase):
         old = os.environ.get("GIT_CONFIG_GLOBAL")
         os.environ["GIT_CONFIG_GLOBAL"] = gitcfg
         self.addCleanup(_restore_var, "GIT_CONFIG_GLOBAL", old)
-        with open(os.path.join(self.proj, ".claude", ".gitattributes"),
-                  "w") as f:
+        with open(os.path.join(self.proj, ".claude", ".gitattributes"), "w") as f:
             f.write("* text=auto\n")
         claude = os.path.join(self.proj, "CLAUDE.md")
         nested = os.path.join(self.proj, ".claude", "notes.md")
-        want = {claude: b"# Project\r\n\r\nBe helpful.\r\n",
-                nested: b"mixed\r\nendings\nhere\r\n"}
+        want = {
+            claude: b"# Project\r\n\r\nBe helpful.\r\n",
+            nested: b"mixed\r\nendings\nhere\r\n",
+        }
         for p, data in want.items():
             with open(p, "wb") as f:
                 f.write(data)
         self._cli("init")
-        with open(os.path.join(core_mod.REPO_DIR, ".git", "info",
-                               "attributes")) as f:
+        with open(os.path.join(core_mod.REPO_DIR, ".git", "info", "attributes")) as f:
             self.assertEqual(f.read(), core_mod.ATTRIBUTES)
         self._cli("snap", "-m", "v1")
         for p in want:
@@ -852,17 +889,23 @@ class TestSteward(unittest.TestCase):
         greek = os.path.join(cmds, "Καλάς.md")
         with open(greek, "w", encoding="utf-8") as f:
             f.write("rule\n" * 30)
-        env = {**os.environ, "HOME": self._home, "USERPROFILE": self._home,
-               "PYTHONIOENCODING": "ascii"}
+        env = {
+            **os.environ,
+            "HOME": self._home,
+            "USERPROFILE": self._home,
+            "PYTHONIOENCODING": "ascii",
+        }
         env.pop("PYTHONUTF8", None)
-        repo_root = os.path.dirname(os.path.dirname(
-            os.path.abspath(cli_mod.__file__)))
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(cli_mod.__file__)))
 
         def run(*argv):
             return subprocess.run(
-                [sys.executable, "-m", "sessionsteward", "--root", self.proj,
-                 *argv], capture_output=True, cwd=repo_root, env=env,
-                timeout=60)
+                [sys.executable, "-m", "sessionsteward", "--root", self.proj, *argv],
+                capture_output=True,
+                cwd=repo_root,
+                env=env,
+                timeout=60,
+            )
 
         self.assertEqual(run("init").returncode, 0)
         self.assertEqual(run("snap", "-m", "v1").returncode, 0)
@@ -883,24 +926,42 @@ class TestSteward(unittest.TestCase):
         # longer exists); any hook that invokes sessionsteward must be
         # rewritten in place instead.
         stale_pre = "'/old/venv/bin/python' -m sessionsteward precompact"
-        stale_start = ('"C:\\old venv\\Scripts\\python.exe" -m '
-                       'sessionsteward snap -m "session start"')
-        settings = {"hooks": {
-            "PreCompact": [
-                {"matcher": "", "hooks": [
-                    {"type": "command", "command": "echo other"},
-                    {"type": "command", "command": stale_pre}]},
-                {"matcher": "", "hooks": [
-                    {"type": "command", "command": stale_pre}]}],
-            "SessionStart": [{"matcher": "", "hooks": [
-                {"type": "command", "command": stale_start}]}],
-        }}
+        stale_start = (
+            '"C:\\old venv\\Scripts\\python.exe" -m '
+            'sessionsteward snap -m "session start"'
+        )
+        settings = {
+            "hooks": {
+                "PreCompact": [
+                    {
+                        "matcher": "",
+                        "hooks": [
+                            {"type": "command", "command": "echo other"},
+                            {"type": "command", "command": stale_pre},
+                        ],
+                    },
+                    {
+                        "matcher": "",
+                        "hooks": [{"type": "command", "command": stale_pre}],
+                    },
+                ],
+                "SessionStart": [
+                    {
+                        "matcher": "",
+                        "hooks": [{"type": "command", "command": stale_start}],
+                    }
+                ],
+            }
+        }
         core_mod.merge_hooks(settings)
-        self.assertEqual(core_mod._hook_commands(settings["hooks"]["PreCompact"]),
-                         ["echo other", core_mod.HOOK_PRECOMPACT_CMD])
+        self.assertEqual(
+            core_mod._hook_commands(settings["hooks"]["PreCompact"]),
+            ["echo other", core_mod.HOOK_PRECOMPACT_CMD],
+        )
         self.assertEqual(
             core_mod._hook_commands(settings["hooks"]["SessionStart"]),
-            [core_mod.HOOK_SESSIONSTART_CMD])
+            [core_mod.HOOK_SESSIONSTART_CMD],
+        )
         before = json.dumps(settings, sort_keys=True)
         core_mod.merge_hooks(settings)
         self.assertEqual(json.dumps(settings, sort_keys=True), before)
@@ -912,12 +973,12 @@ class TestSteward(unittest.TestCase):
         self._cli("init")  # takes the initial snapshot
         # Give it a known time. (GIT_AUTHOR_DATE in the environment used to
         # do this; it is deliberately not passed on to our git calls now.)
-        core_mod._git(core_mod.REPO_DIR, "commit", "-q", "--amend",
-                      "--no-edit", "--date", when)
+        core_mod._git(
+            core_mod.REPO_DIR, "commit", "-q", "--amend", "--no-edit", "--date", when
+        )
         epoch = datetime.datetime.fromisoformat(when).timestamp()
         want = time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch))
-        self.assertEqual(core_mod.log(1, project_root=self.proj)[0]["date"][:16],
-                         want)
+        self.assertEqual(core_mod.log(1, project_root=self.proj)[0]["date"][:16], want)
         _, out = self._cli("log")
         self.assertIn(want, out)
 
@@ -930,16 +991,17 @@ class TestSteward(unittest.TestCase):
             f.write("log noise\n")
         self._cli("init")
         self._cli("snap", "-m", "v1")
-        names = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r", "HEAD",
-                              "--name-only").splitlines()
+        names = core_mod._git(
+            core_mod.REPO_DIR, "ls-tree", "-r", "HEAD", "--name-only"
+        ).splitlines()
         self.assertFalse(any("transcript" in n for n in names), names)
         self.assertFalse(any(n.endswith(".log") for n in names), names)
-        self.assertTrue(any(n.endswith(".claude/settings.json") for n in names),
-                        names)
+        self.assertTrue(any(n.endswith(".claude/settings.json") for n in names), names)
         # watch daemon must not see them either
         mtimes = core_mod.file_mtimes(core_mod.watched_paths(self.proj))
-        self.assertFalse(any("transcript" in p or p.endswith(".log")
-                             for p in mtimes), list(mtimes))
+        self.assertFalse(
+            any("transcript" in p or p.endswith(".log") for p in mtimes), list(mtimes)
+        )
 
     # ---- round-3 release-panel regressions ----
 
@@ -976,16 +1038,17 @@ class TestSteward(unittest.TestCase):
         # POSIX: __abs/root/...; Windows: __abs/<drive letter>/...
         self.assertRegex(rel, r"^__abs/(root|[A-Za-z])/")
         self.assertNotIn("..", rel)
-        names = core_mod._git(core_mod.REPO_DIR, "ls-tree", "-r",
-                              "--name-only", "HEAD").splitlines()
+        names = core_mod._git(
+            core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"
+        ).splitlines()
         self.assertIn(f"files/{rel}", names)
         files_dir = os.path.realpath(os.path.join(core_mod.REPO_DIR, "files"))
         for n in names:
             real = os.path.realpath(os.path.join(core_mod.REPO_DIR, n))
-            self.assertTrue(real.startswith(os.path.join(core_mod.REPO_DIR, "")),
-                            n)
-        self.assertFalse(os.path.exists(os.path.join(
-            os.path.dirname(tmp), "outside2")))  # no stray mirror either
+            self.assertTrue(real.startswith(os.path.join(core_mod.REPO_DIR, "")), n)
+        self.assertFalse(
+            os.path.exists(os.path.join(os.path.dirname(tmp), "outside2"))
+        )  # no stray mirror either
         # the file is actually protected: clobber -> undo brings it back
         with open(outside, "w") as f:
             f.write("x\n")
@@ -1005,20 +1068,22 @@ class TestSteward(unittest.TestCase):
         # name character there. It must become __abs/D/notes/x.md.
         def splitdrive(p):
             return (p[:2], p[2:]) if p[1:2] == ":" else ("", p)
+
         with mock.patch.object(core_mod.os.path, "splitdrive", splitdrive):
             rel = core_mod._abs_rel("D:\\notes\\x.md")
             unc = core_mod._abs_rel("\\\\server\\share\\x.md")
         self.assertEqual(rel, "__abs/D/notes/x.md")
         self.assertNotIn(":", rel)
         self.assertEqual(core_mod.display_rel(rel), "D:/notes/x.md")
-        with mock.patch.object(core_mod.os.path, "splitdrive",
-                               lambda p: ("\\\\server\\share", p[14:])):
+        with mock.patch.object(
+            core_mod.os.path, "splitdrive", lambda p: ("\\\\server\\share", p[14:])
+        ):
             unc = core_mod._abs_rel("\\\\server\\share\\x.md")
         self.assertEqual(unc, "__abs/UNC/server/share/x.md")
-        self.assertEqual(core_mod.display_rel("__home/.claude/CLAUDE.md"),
-                         "~/.claude/CLAUDE.md")
-        self.assertEqual(core_mod.display_rel("__abs/root/x/notes.md"),
-                         "/x/notes.md")
+        self.assertEqual(
+            core_mod.display_rel("__home/.claude/CLAUDE.md"), "~/.claude/CLAUDE.md"
+        )
+        self.assertEqual(core_mod.display_rel("__abs/root/x/notes.md"), "/x/notes.md")
 
     def test_undo_twice_does_not_bring_the_clobber_back(self):
         # HIGH: `undo` assumed the live files match snaps[0]. After one
@@ -1041,8 +1106,7 @@ class TestSteward(unittest.TestCase):
         self.assertIn("oldest snapshot", out)
         with open(claude) as f:
             self.assertEqual(f.read(), "rule\n" * 30)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertEqual(messages, ["clobber", "initial snapshot"])
         # redo = restore the clobber snapshot: the live tree matches an
         # existing snapshot, so no pre-restore noise commit either
@@ -1051,8 +1115,7 @@ class TestSteward(unittest.TestCase):
         self.assertEqual(code, 0)
         with open(claude) as f:
             self.assertEqual(f.read(), "- one bullet\n")
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertEqual(messages, ["clobber", "initial snapshot"])
 
     def test_undo_steps_from_current_position_and_reports_clamp(self):
@@ -1071,8 +1134,7 @@ class TestSteward(unittest.TestCase):
         self.assertIn("asked for 5 step(s)", out)
         with open(claude) as f:
             self.assertEqual(f.read(), "# Project\n\nBe helpful.\n")
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertNotIn("pre-undo", messages)
 
     def test_log_after_restore_drops_stale_undo_hint(self):
@@ -1099,8 +1161,9 @@ class TestSteward(unittest.TestCase):
         self._cli("snap", "-m", "later")
         _, out = self._cli("log")
         # older entries point at the snapshot holding the previous version
-        self.assertIn(f"`sessionsteward restore {good[:7]}` has the previous "
-                      f"version", out)
+        self.assertIn(
+            f"`sessionsteward restore {good[:7]}` has the previous version", out
+        )
         self.assertNotIn("`sessionsteward undo` to recover", out)
 
     def test_diff_defaults_to_this_projects_snapshots(self):
@@ -1273,8 +1336,10 @@ class TestSteward(unittest.TestCase):
         with open(os.path.join(cmds, "deploy.md"), "w") as f:
             f.write("on-demand skill text\n")
         report = diet_mod.analyze(self.proj)
-        names = {os.path.relpath(f["path"], self.proj).replace(os.sep, "/")
-                 for f in report["files"]}
+        names = {
+            os.path.relpath(f["path"], self.proj).replace(os.sep, "/")
+            for f in report["files"]
+        }
         self.assertEqual(names, {"CLAUDE.md", ".claude/rules/testing.md"})
         self.assertLess(report["total_chars"], 200)
         self.assertEqual(report["n_not_context"], 3)  # settings, attrs, cmd
@@ -1293,8 +1358,9 @@ class TestSteward(unittest.TestCase):
         a_sha = core_mod.log(1, project_root=proj_a)[0]["sha"]
         self._cli_root(proj_b, "snap", "-m", "B")
         for i in range(105):  # B's manifest stays in the tree
-            core_mod._git(core_mod.REPO_DIR, "commit", "-q", "--allow-empty",
-                          "-m", f"B noise {i}")
+            core_mod._git(
+                core_mod.REPO_DIR, "commit", "-q", "--allow-empty", "-m", f"B noise {i}"
+            )
         snaps = core_mod.log(1, project_root=proj_a)
         self.assertEqual([s["sha"] for s in snaps], [a_sha])
         _, out = self._cli_root(proj_a, "log")
@@ -1327,8 +1393,7 @@ class TestSteward(unittest.TestCase):
             self.assertIn("Be helpful.", f.read())
         # second init: no second initial snapshot
         self._cli("init")
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertEqual(messages.count("initial snapshot"), 1)
 
     def test_log_empty_repo_says_no_snapshots(self):
@@ -1362,7 +1427,9 @@ class TestSteward(unittest.TestCase):
         code, out = self._cli("undo")
         self.assertEqual(code, 0)
         lines = out.splitlines()
-        self.assertRegex(lines[0], r"^undone 1 step\(s\) -> [0-9a-f]{7}  initial snapshot$")
+        self.assertRegex(
+            lines[0], r"^undone 1 step\(s\) -> [0-9a-f]{7}  initial snapshot$"
+        )
         self.assertIn("  restored CLAUDE.md", lines)
         moved = [ln for ln in lines if ln.startswith("  moved ")]
         self.assertEqual(len(moved), 1)
@@ -1370,9 +1437,12 @@ class TestSteward(unittest.TestCase):
         # destination reads ~/.sessionsteward/trash/.claude.<time>)
         self.assertRegex(moved[0], r"^  moved \.claude -> \S+trash[/\\]\.claude\.\d+$")
         self.assertNotIn(self.proj, out)  # no absolute project paths
-        self.assertEqual(cli_mod._short(
-            os.path.join(self._home, ".sessionsteward", "trash", "x.1"),
-            self.proj), os.path.join("~", ".sessionsteward", "trash", "x.1"))
+        self.assertEqual(
+            cli_mod._short(
+                os.path.join(self._home, ".sessionsteward", "trash", "x.1"), self.proj
+            ),
+            os.path.join("~", ".sessionsteward", "trash", "x.1"),
+        )
 
     def test_auto_memory_dir_watched_when_present(self):
         # Claude Code's auto memory lives in
@@ -1419,20 +1489,24 @@ class TestSteward(unittest.TestCase):
         self.assertIn(os.path.join(self.proj, ".claude", "settings.json"), tree)
         live = core_mod.live_tree(core_mod.watched_paths(self.proj))
         self.assertEqual(live, tree)
-        self.assertEqual(tree[claude], core_mod._git(
-            core_mod.REPO_DIR, "hash-object", claude).strip())
+        self.assertEqual(
+            tree[claude],
+            core_mod._git(core_mod.REPO_DIR, "hash-object", claude).strip(),
+        )
         with open(claude, "a") as f:
             f.write("x")
         self.assertFalse(core_mod.worktree_matches_snapshot(head, self.proj))
-        self.assertIsNone(core_mod.current_position(
-            core_mod.log(50, project_root=self.proj), self.proj))
+        self.assertIsNone(
+            core_mod.current_position(
+                core_mod.log(50, project_root=self.proj), self.proj
+            )
+        )
 
     # ---- round-4 release-panel regressions ----
 
     def _position(self, root=None):
         root = root or self.proj
-        return core_mod.current_position(
-            core_mod.log(50, project_root=root), root)
+        return core_mod.current_position(core_mod.log(50, project_root=root), root)
 
     def _trashed(self):
         out = []
@@ -1476,8 +1550,7 @@ class TestSteward(unittest.TestCase):
         with open(agents) as f:
             self.assertEqual(f.read(), "# agents\n")
         self.assertEqual(self._position(), 1)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=self.proj)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=self.proj)]
         self.assertEqual(messages, ["B", "initial snapshot"])
 
     def test_undo_twice_past_an_added_file_then_stops(self):
@@ -1566,8 +1639,7 @@ class TestSteward(unittest.TestCase):
         self._cli_root(proj_b, "snap", "-m", "B1")  # HEAD is B's now
         code, out = self._cli_root(proj_a, "snap", "-m", "A-again")
         self.assertEqual(code, 0)
-        messages = [s["message"]
-                    for s in core_mod.log(50, project_root=proj_a)]
+        messages = [s["message"] for s in core_mod.log(50, project_root=proj_a)]
         self.assertEqual(messages, ["A-clobber", "initial snapshot"])
         a_head = core_mod.log(1, project_root=proj_a)[0]["sha"]
         self.assertIn(a_head[:7], out)  # reports the existing snapshot
@@ -1579,8 +1651,7 @@ class TestSteward(unittest.TestCase):
         with open(claude_a, "w") as f:
             f.write("new\n")
         self._cli_root(proj_a, "snap", "-m", "A-new")
-        self.assertEqual(core_mod.log(1, project_root=proj_a)[0]["message"],
-                         "A-new")
+        self.assertEqual(core_mod.log(1, project_root=proj_a)[0]["message"], "A-new")
 
     def test_undo_past_watch_add_keeps_the_newer_file(self):
         # LOW: undoing to a snapshot taken before `watch --add NOTES.md`
@@ -1597,16 +1668,19 @@ class TestSteward(unittest.TestCase):
         with open(claude, "w") as f:
             f.write("v2\n")
         self._cli("snap", "-m", "B")
-        self.assertEqual(core_mod._manifest_at("HEAD")["watch"],
-                         core_mod.DEFAULT_WATCH + ["NOTES.md"])
+        self.assertEqual(
+            core_mod._manifest_at("HEAD")["watch"],
+            core_mod.DEFAULT_WATCH + ["NOTES.md"],
+        )
         with open(claude, "w") as f:
             f.write("v3\n")
         self._cli("snap", "-m", "C")
         self._cli("undo")
         code, out = self._cli("undo")
         self.assertEqual(code, 0)
-        self.assertIn(f"  kept NOTES.md: not watched when snapshot "
-                      f"{a_sha[:7]} was taken", out)
+        self.assertIn(
+            f"  kept NOTES.md: not watched when snapshot {a_sha[:7]} was taken", out
+        )
         self.assertNotIn("moved", out)
         with open(notes) as f:
             self.assertEqual(f.read(), "my notes\n")
@@ -1621,8 +1695,7 @@ class TestSteward(unittest.TestCase):
         with open(notes) as f:
             self.assertEqual(f.read(), "my notes\n")
 
-    @unittest.skipIf(not hasattr(os, "symlink") or os.name == "nt",
-                     "POSIX symlinks")
+    @unittest.skipIf(not hasattr(os, "symlink") or os.name == "nt", "POSIX symlinks")
     def test_restore_never_writes_through_symlinks(self):
         # LOW: a top-level watched symlink was restored THROUGH the link
         # (overwriting the never-watched target), and a symlinked dir
@@ -1645,8 +1718,11 @@ class TestSteward(unittest.TestCase):
         a_sha = core_mod.log(1, project_root=self.proj)[0]["sha"]
         # what is behind the links is seen, so the live tree matches
         self.assertTrue(core_mod.worktree_matches_snapshot(a_sha, self.proj))
-        for p, text in ((shared_claude, "shared v2\n"),
-                        (shared_cmd, "deploy v2\n"), (settings, "{}\n")):
+        for p, text in (
+            (shared_claude, "shared v2\n"),
+            (shared_cmd, "deploy v2\n"),
+            (settings, "{}\n"),
+        ):
             with open(p, "w") as f:
                 f.write(text)
         self._cli("snap", "-m", "B")
@@ -1685,25 +1761,35 @@ class TestSteward(unittest.TestCase):
         # BrokenPipeError traceback. Run the real CLI with its stdout
         # closed by the reader: no traceback, exit 0.
         env = {**os.environ, "HOME": self._home, "USERPROFILE": self._home}
-        repo_root = os.path.dirname(os.path.dirname(
-            os.path.abspath(cli_mod.__file__)))
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(cli_mod.__file__)))
         p = subprocess.Popen(
-            [sys.executable, "-m", "sessionsteward", "--root", self.proj,
-             "install-hooks"], stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=repo_root, env=env)
+            [
+                sys.executable,
+                "-m",
+                "sessionsteward",
+                "--root",
+                self.proj,
+                "install-hooks",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=repo_root,
+            env=env,
+        )
         p.stdout.close()
         err = p.stderr.read()
         p.stderr.close()
         self.assertEqual(p.wait(timeout=60), 0, err)
         self.assertNotIn(b"Traceback", err)
         self.assertNotIn(b"BrokenPipe", err)
+
         # and in-process: a stdout whose write raises is swallowed too
         class Gone(io.StringIO):
             def write(self, s):
                 raise BrokenPipeError(32, "Broken pipe")
+
         with redirect_stdout(Gone()):
-            self.assertEqual(cli_mod.main(["--root", self.proj,
-                                           "install-hooks"]), 0)
+            self.assertEqual(cli_mod.main(["--root", self.proj, "install-hooks"]), 0)
 
 
 if __name__ == "__main__":

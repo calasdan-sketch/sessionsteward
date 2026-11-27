@@ -4,6 +4,7 @@ Temp dirs only, and the same hermetic environment as the earlier rounds
 (tests/_isolate.py for the process, Base in the round-5 tests for every
 test).
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -16,7 +17,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-try:   # pytest imports tests/ as a package, unittest discover as top-level
+try:  # pytest imports tests/ as a package, unittest discover as top-level
     from . import _isolate  # noqa: F401  (first: a private temp directory)
 except ImportError:
     import _isolate  # noqa: F401
@@ -53,8 +54,10 @@ def windows_path_limit(limit: int):
             raise FileNotFoundError(3, NOT_FOUND, str(name))
         return real_open(name, *args, **kwargs)
 
-    with mock.patch.object(os, "mkdir", mkdir), \
-            mock.patch.object(tarfile, "bltn_open", opener):
+    with (
+        mock.patch.object(os, "mkdir", mkdir),
+        mock.patch.object(tarfile, "bltn_open", opener),
+    ):
         yield
 
 
@@ -67,8 +70,11 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
     260-character limit of a Windows without long-path support: "skipped
     ...: could not extract snapshot" (nothing lost, but nothing restored)."""
 
-    DEEP = os.path.join("notes_kept_in_a_folder_with_a_long_name",
-                        "and_another_one_below_that", "memory")
+    DEEP = os.path.join(
+        "notes_kept_in_a_folder_with_a_long_name",
+        "and_another_one_below_that",
+        "memory",
+    )
 
     def setUp(self):
         super().setUp()
@@ -95,31 +101,34 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
         return [n for n in os.listdir(self.parent) if n.startswith(STAGING)]
 
     def trashed(self):
-        return [name for _, _, names in os.walk(core_mod.TRASH_DIR)
-                for name in names]
+        return [name for _, _, names in os.walk(core_mod.TRASH_DIR) for name in names]
 
     def test_the_emulated_limit_refuses_the_whole_mirror_path(self):
         # a test that cannot fail proves nothing: the old layout (the whole
         # mirror path below the staging folder) must not fit in the limit
-        deep = os.path.join(self.parent, STAGING + "abcdefgh", "files",
-                            self.DEEP, "topics")
+        deep = os.path.join(
+            self.parent, STAGING + "abcdefgh", "files", self.DEEP, "topics"
+        )
         with windows_path_limit(self.limit()):
             with self.assertRaises(FileNotFoundError):
                 os.makedirs(deep)
-            os.makedirs(os.path.join(self.parent, STAGING + "abcdefgh",
-                                     "topics"))   # the new layout fits
+            os.makedirs(
+                os.path.join(self.parent, STAGING + "abcdefgh", "topics")
+            )  # the new layout fits
 
     def test_undo_restores_the_folder_where_paths_are_limited(self):
         with windows_path_limit(self.limit()):
             code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("skipped", out)
-        self.assertEqual(slurp(os.path.join(self.live, "MEMORY.md")),
-                         b"- prefers short answers\n")
-        self.assertEqual(slurp(os.path.join(self.live, "topics", "style.md")),
-                         b"plain words\n")
+        self.assertEqual(
+            slurp(os.path.join(self.live, "MEMORY.md")), b"- prefers short answers\n"
+        )
+        self.assertEqual(
+            slurp(os.path.join(self.live, "topics", "style.md")), b"plain words\n"
+        )
         self.assertFalse(os.path.exists(os.path.join(self.live, "extra.md")))
-        self.assertIn("extra.md", self.trashed())   # moved, never deleted
+        self.assertIn("extra.md", self.trashed())  # moved, never deleted
         self.assertEqual(self.staging_leftovers(), [])
 
     def test_restore_of_the_older_snapshot_finds_the_folder_unchanged(self):
@@ -130,8 +139,9 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
             code, out, err = self.cli("undo")
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("skipped", out)
-        self.assertEqual(core_mod.current_position(self.log(), self.proj),
-                         len(self.log()) - 1)
+        self.assertEqual(
+            core_mod.current_position(self.log(), self.proj), len(self.log()) - 1
+        )
 
     @unittest.skipIf(os.name == "nt", "POSIX permission bits")
     def test_the_folder_keeps_its_permissions(self):
@@ -142,8 +152,9 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
         self.assertEqual(self.cli("snap", "-m", "v4")[0], 0)
         self.assertEqual(self.cli("undo")[0], 0)
         self.assertEqual(os.stat(self.live).st_mode & 0o077, 0)
-        self.assertEqual(os.stat(os.path.join(self.live, "MEMORY.md")).st_mode
-                         & 0o077, 0)
+        self.assertEqual(
+            os.stat(os.path.join(self.live, "MEMORY.md")).st_mode & 0o077, 0
+        )
 
     def test_a_folder_that_cannot_be_unpacked_is_left_alone_and_says_why(self):
         def broken(archive, prefix, dest):
@@ -153,12 +164,14 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
         with mock.patch.object(core_mod, "_unpack_folder", broken):
             code, out, err = self.cli("undo")
         self.assertEqual(code, 1, out + err)
-        self.assertRegex(out, r"skipped \S*memory: could not extract snapshot "
-                              r"[0-9a-f]{7} \(No space left on device\) "
-                              r"\(left untouched\)")
+        self.assertRegex(
+            out,
+            r"skipped \S*memory: could not extract snapshot "
+            r"[0-9a-f]{7} \(No space left on device\) "
+            r"\(left untouched\)",
+        )
         # nothing half-unpacked was swapped in, nothing went to the trash
-        self.assertEqual(slurp(os.path.join(self.live, "MEMORY.md")),
-                         b"- gone\n")
+        self.assertEqual(slurp(os.path.join(self.live, "MEMORY.md")), b"- gone\n")
         self.assertTrue(os.path.exists(os.path.join(self.live, "extra.md")))
         self.assertEqual(self.trashed(), [])
         self.assertEqual(self.staging_leftovers(), [])
@@ -176,8 +189,7 @@ class TestAFolderIsRestoredFromACopyNoDeeperThanItself(Base):
         self.assertEqual(code, 1, out + err)
         self.assertIn("could not extract snapshot", out)
         self.assertIn("(git could not read it) (left untouched)", out)
-        self.assertEqual(slurp(os.path.join(self.live, "MEMORY.md")),
-                         b"- gone\n")
+        self.assertEqual(slurp(os.path.join(self.live, "MEMORY.md")), b"- gone\n")
 
 
 class TestUnpackFolder(unittest.TestCase):
@@ -191,8 +203,7 @@ class TestUnpackFolder(unittest.TestCase):
     @staticmethod
     def archive(entries) -> bytes:
         buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w",
-                          format=tarfile.PAX_FORMAT) as tf:
+        with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tf:
             for name, kind, payload in entries:
                 info = tarfile.TarInfo(name)
                 data = None
@@ -208,36 +219,51 @@ class TestUnpackFolder(unittest.TestCase):
                 tf.addfile(info, data)
         return buf.getvalue()
 
-    AROUND = [("files", "dir", None), ("files/a", "dir", None),
-              ("files/a/b", "dir", None)]
+    AROUND = [
+        ("files", "dir", None),
+        ("files/a", "dir", None),
+        ("files/a/b", "dir", None),
+    ]
 
     def listing(self):
-        return sorted(os.path.relpath(os.path.join(root, n), self.dest)
-                      .replace(os.sep, "/")
-                      for root, dirs, files in os.walk(self.dest)
-                      for n in dirs + files)
+        return sorted(
+            os.path.relpath(os.path.join(root, n), self.dest).replace(os.sep, "/")
+            for root, dirs, files in os.walk(self.dest)
+            for n in dirs + files
+        )
 
     def test_the_folder_becomes_the_destination(self):
-        data = self.archive(self.AROUND + [
-            ("files/a/b/x.md", "file", b"x\n"),
-            ("files/a/b/sub", "dir", None),
-            ("files/a/b/sub/y.md", "file", b"y\n")])
+        data = self.archive(
+            self.AROUND
+            + [
+                ("files/a/b/x.md", "file", b"x\n"),
+                ("files/a/b/sub", "dir", None),
+                ("files/a/b/sub/y.md", "file", b"y\n"),
+            ]
+        )
         core_mod._unpack_folder(data, "files/a/b", self.dest)
         self.assertEqual(self.listing(), ["sub", "sub/y.md", "x.md"])
         self.assertEqual(slurp(os.path.join(self.dest, "sub", "y.md")), b"y\n")
 
     def test_a_folder_with_a_similar_name_is_not_taken_along(self):
-        data = self.archive(self.AROUND + [
-            ("files/a/b/x.md", "file", b"x\n"),
-            ("files/a/bb", "dir", None),
-            ("files/a/bb/z.md", "file", b"z\n"),
-            ("files/a/b.md", "file", b"b\n")])
+        data = self.archive(
+            self.AROUND
+            + [
+                ("files/a/b/x.md", "file", b"x\n"),
+                ("files/a/bb", "dir", None),
+                ("files/a/bb/z.md", "file", b"z\n"),
+                ("files/a/b.md", "file", b"b\n"),
+            ]
+        )
         core_mod._unpack_folder(data, "files/a/b", self.dest)
         self.assertEqual(self.listing(), ["x.md"])
 
     def test_an_entry_that_climbs_out_is_refused(self):
-        for bad in ("files/a/b/../../escape.md", "files/a/b//etc/escape.md",
-                    "files/a/b/sub/../../../escape.md"):
+        for bad in (
+            "files/a/b/../../escape.md",
+            "files/a/b//etc/escape.md",
+            "files/a/b/sub/../../../escape.md",
+        ):
             data = self.archive(self.AROUND + [(bad, "file", b"no\n")])
             with self.assertRaises(tarfile.TarError, msg=bad):
                 core_mod._unpack_folder(data, "files/a/b", self.dest)
@@ -246,9 +272,13 @@ class TestUnpackFolder(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dest, "escape.md")))
 
     def test_a_hard_link_is_refused(self):
-        data = self.archive(self.AROUND + [
-            ("files/a/b/x.md", "file", b"x\n"),
-            ("files/a/b/copy.md", "hard", "files/a/b/x.md")])
+        data = self.archive(
+            self.AROUND
+            + [
+                ("files/a/b/x.md", "file", b"x\n"),
+                ("files/a/b/copy.md", "hard", "files/a/b/x.md"),
+            ]
+        )
         with self.assertRaises(tarfile.TarError):
             core_mod._unpack_folder(data, "files/a/b", self.dest)
 
@@ -261,15 +291,17 @@ class TestUnpackFolder(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "symlinks need a privilege on Windows")
     def test_a_link_stays_a_link(self):
-        data = self.archive(self.AROUND + [
-            ("files/a/b/x.md", "file", b"x\n"),
-            ("files/a/b/ln", "sym", "x.md")])
+        data = self.archive(
+            self.AROUND
+            + [("files/a/b/x.md", "file", b"x\n"), ("files/a/b/ln", "sym", "x.md")]
+        )
         core_mod._unpack_folder(data, "files/a/b", self.dest)
         self.assertEqual(os.readlink(os.path.join(self.dest, "ln")), "x.md")
 
 
 def _rmtree(path: str) -> None:
     import shutil
+
     shutil.rmtree(path, ignore_errors=True)
 
 

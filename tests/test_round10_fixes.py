@@ -1,6 +1,7 @@
 """Round-10 tests (expert round 2): root resolution, long Windows paths,
 file<->directory restore, per-path undo/restore, diff headers, CLI hygiene,
 diet duplicate accuracy. Temp dirs only."""
+
 from __future__ import annotations
 
 import io
@@ -50,15 +51,19 @@ class NoRootBase(Base):
 
 class TestRootResolution(NoRootBase):
     def test_git_toplevel_from_subdirectory_and_undo(self):
-        subprocess.run(["git", "init", "-q", self.proj], check=True,
-                       env=self.child_env())
+        subprocess.run(
+            ["git", "init", "-q", self.proj], check=True, env=self.child_env()
+        )
         deep = os.path.join(self.proj, "sub", "deep")
         os.makedirs(deep)
         self.assertEqual(self.cli_in(deep, "snap")[0], 0)
         files = core_mod._manifest_at("HEAD")["files"]
         claude = os.path.join(self.proj, "CLAUDE.md")
-        self.assertTrue(any(os.path.samefile(p, claude)
-                            for p in files.values() if os.path.exists(p)))
+        self.assertTrue(
+            any(
+                os.path.samefile(p, claude) for p in files.values() if os.path.exists(p)
+            )
+        )
         write(claude, "clobbered\n")
         code, out, err = self.cli_in(os.path.join(self.proj, "sub"), "undo")
         self.assertEqual(code, 0, out + err)
@@ -87,11 +92,13 @@ class TestRootResolution(NoRootBase):
 
 class TestLongPaths(Base):
     def test_verbatim_prefix_is_stripped(self):
-        self.assertEqual(core_mod._plain_path(VERBATIM + "C:" + BS + "a"),
-                         "C:" + BS + "a")
+        self.assertEqual(
+            core_mod._plain_path(VERBATIM + "C:" + BS + "a"), "C:" + BS + "a"
+        )
         self.assertEqual(
             core_mod._plain_path(VERBATIM + "UNC" + BS + "h" + BS + "s"),
-            BS * 2 + "h" + BS + "s")
+            BS * 2 + "h" + BS + "s",
+        )
         self.assertEqual(core_mod._plain_path("C:" + BS + "a"), "C:" + BS + "a")
         self.assertIn(("core.longpaths", "true"), core_mod._GIT_CONFIG)
 
@@ -123,9 +130,12 @@ class TestLongPaths(Base):
 
         def flaky(src, dst, *a, **kw):
             if src.endswith("NOTES.md"):
-                raise OSError(123, "The filename, directory name, or volume "
-                                   "label syntax is incorrect")
+                raise OSError(
+                    123,
+                    "The filename, directory name, or volume label syntax is incorrect",
+                )
             return real(src, dst, *a, **kw)
+
         with mock.patch.object(core_mod, "_copy_content", flaky):
             code, out, err = self.cli("snap")
         self.assertEqual(code, 0, err)
@@ -148,10 +158,16 @@ class TestTypeMismatch(Base):
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.isfile(claude))
         self.assertIn("moved", out)
-        trash = [os.path.join(core_mod.TRASH_DIR, n)
-                 for n in os.listdir(core_mod.TRASH_DIR)]
-        self.assertTrue(any(os.path.isfile(os.path.join(t, "inner.txt"))
-                            for t in trash if os.path.isdir(t)))
+        trash = [
+            os.path.join(core_mod.TRASH_DIR, n) for n in os.listdir(core_mod.TRASH_DIR)
+        ]
+        self.assertTrue(
+            any(
+                os.path.isfile(os.path.join(t, "inner.txt"))
+                for t in trash
+                if os.path.isdir(t)
+            )
+        )
         # reverse: the snapshot holds the directory, the live path is a file
         dir_sha = [s for s in self.log() if s["message"] == "dir"][0]["sha"]
         code, out, err = self.cli("restore", dir_sha)
@@ -209,8 +225,7 @@ class TestDiffHeaders(Base):
         code, out, err = self.cli("diff")
         lines = out.splitlines()
         self.assertEqual(code, 0)
-        self.assertEqual(lines.index("## AGENTS.md  (+2/-0)") + 1,
-                         lines.index("+c"))
+        self.assertEqual(lines.index("## AGENTS.md  (+2/-0)") + 1, lines.index("+c"))
         self.assertIn("## CLAUDE.md  (+0/-2)", lines)
         self.assertNotIn("settings.json", out)
         self.assertNotIn(self.proj, out)
@@ -219,17 +234,22 @@ class TestDiffHeaders(Base):
 
 class TestHygiene(unittest.TestCase):
     def test_positive_ints(self):
-        for args in (("undo", "--steps", "0"), ("undo", "--steps", "-1"),
-                     ("log", "--limit", "0"), ("log", "--limit", "-2")):
-            with redirect_stderr(io.StringIO()), \
-                    self.assertRaises(SystemExit) as cm:
+        for args in (
+            ("undo", "--steps", "0"),
+            ("undo", "--steps", "-1"),
+            ("log", "--limit", "0"),
+            ("log", "--limit", "-2"),
+        ):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
                 cli_mod.main(list(args))
             self.assertEqual(cm.exception.code, 2, args)
 
     def test_help_is_ascii(self):
-        p = subprocess.run([sys.executable, "-m", "sessionsteward", "--help"],
-                           capture_output=True,
-                           cwd=os.path.dirname(os.path.dirname(__file__)))
+        p = subprocess.run(
+            [sys.executable, "-m", "sessionsteward", "--help"],
+            capture_output=True,
+            cwd=os.path.dirname(os.path.dirname(__file__)),
+        )
         self.assertEqual(p.returncode, 0)
         p.stdout.decode("ascii")
 

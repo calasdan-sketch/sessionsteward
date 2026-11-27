@@ -30,6 +30,15 @@ undone 1 step(s) -> a3f9c21  before letting the agent edit memory
 **Scope:** session *ops* (snapshots, undo, compaction guard) — not memory
 *storage*. That boundary stays clean.
 
+**Limits, up front:** it protects agent *memory and instruction files*, not
+your source code (use git for that); snapshots are taken at session start,
+before compaction, on `snap` and while `watch` runs - an edit made and
+clobbered between two snapshots is not recoverable; it does not rewind the
+conversation. Claude Code's own `/rewind` checkpoints only track files
+Claude edited in the current session and miss Bash-made and outside edits
+([checkpointing docs](https://code.claude.com/docs/en/checkpointing)), which
+is the gap sessionsteward fills for memory files.
+
 ## Install
 
 Zero dependencies — Python 3.10+ stdlib only (uses your system's git; if
@@ -56,6 +65,10 @@ interpreter you ran it from.
 sessionsteward init                        # set up the snapshots repo + take the first snapshot
 sessionsteward watch --add NOTES.md ~/x.md # watch extra paths (defaults stay watched)
 sessionsteward watch --remove AGENTS.md    # stop watching a path, defaults included
+
+sessionsteward status                      # one screen: snapshots, changed since last, hooks
+sessionsteward show <sha> CLAUDE.md        # print an old version of one file (changes nothing)
+sessionsteward uninstall-hooks             # remove the hooks install-hooks --write added (yours stay)
 
 sessionsteward snap -m "before refactor"   # snapshot now
 sessionsteward precompact                  # snapshot before compaction

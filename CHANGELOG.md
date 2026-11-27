@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 - 2026-11-27
+
+- New `status`: one screen with the snapshot count, whether your files changed
+  since the newest snapshot, what is watched, and whether the hooks are
+  installed (with the command to fix it).
+- New `show <sha> <path>`: print one file as an old snapshot held it, without
+  restoring anything (pipe it to `diff` or a file). Works for files inside a
+  watched folder (`.claude/settings.json`).
+- New `uninstall-hooks`: removes only the hooks `install-hooks --write` added
+  (settings.json.bak is kept; your own hooks and other settings are untouched;
+  an unreadable settings file is refused and left alone).
+- `init` now says when the hooks are not installed yet and prints the command.
 
 - Fixed: the `diff` message for binary or mode-only changes lost its closing
   `)`.

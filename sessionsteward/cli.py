@@ -249,6 +249,86 @@ def cmd_init(args) -> int:
         print(f"nothing to snapshot yet: no watched file exists in "
               f"{os.path.abspath(args.root)}")
     print("add more: sessionsteward watch --add <path>")
+    if core_mod.hooks_installed(_settings_path()) is False:
+        print("next: sessionsteward install-hooks --write   "
+              "(snapshots on every session start and before compaction)")
+    return 0
+
+
+def _stdout_bytes():
+    return sys.stdout.buffer
+
+
+def cmd_show(args) -> int:
+    snaps = core_mod.log(10000, project_root=args.root)         if core_mod.repo_ready() else []
+    hits = [s for s in snaps if s["sha"].startswith(args.sha.lower())]
+    if len(hits) != 1:
+        return _fail(core_mod.StewardError(
+            f"no snapshot {args.sha} for this project" if not hits else
+            f"{args.sha} matches {len(hits)} snapshots; type more of it "
+            f"(`sessionsteward log` lists them)"), 1)
+    try:
+        data = core_mod.show_file(hits[0]["sha"], args.path, args.root)
+    except core_mod.StewardError as e:
+        return _fail(e, 1)
+    out = _stdout_bytes()
+    out.write(data)
+    out.flush()
+    return 0
+
+
+def cmd_status(args) -> int:
+    root = os.path.abspath(args.root)
+    print(f"project: {root}")
+    snaps = core_mod.log(10000, project_root=args.root)         if core_mod.repo_ready() else []
+    if not snaps:
+        print("snapshots: none - not set up here yet; run: "
+              "sessionsteward init")
+    else:
+        print(f"snapshots: {len(snaps)} (newest {snaps[0]['sha'][:7]}, "
+              f"{snaps[0]['date'][:16]}, {snaps[0]['message']})")
+        same = core_mod.worktree_matches_snapshot(snaps[0]["sha"], args.root)
+        print("files match the newest snapshot" if same else
+              "files changed since the newest snapshot "
+              "(`sessionsteward snap` saves them, `undo` goes back)")
+    found = core_mod.watched_paths(args.root)
+    print(f"watching: {', '.join(core_mod.watch_list())}")
+    print(f"present now: {len(found)} path(s)")
+    state = core_mod.hooks_installed(_settings_path())
+    if state:
+        print("hooks: installed")
+    elif state is None:
+        print(f"hooks: cannot tell - {_settings_path()} is not readable "
+              f"settings JSON")
+    else:
+        print("hooks: not installed - run: sessionsteward install-hooks "
+              "--write")
+    return 0
+
+
+def cmd_uninstall_hooks(args) -> int:
+    settings = _settings_path()
+    try:
+        with open(os.path.realpath(settings), "rb") as f:
+            before = f.read()
+    except FileNotFoundError:
+        before = None
+    try:
+        core_mod.write_hooks_file(settings, edit=core_mod.remove_hooks,
+                                  create=False)
+    except core_mod.SettingsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        print(f"Remove the sessionsteward entries from the \"hooks\" "
+              f"section of {settings} by hand, or fix the file and re-run.")
+        return 2
+    with contextlib.suppress(OSError):
+        with open(os.path.realpath(settings), "rb") as f:
+            if f.read() != before:
+                print(f"removed the sessionsteward hooks from {settings} "
+                      f"(previous file kept as settings.json.bak; your own "
+                      f"hooks untouched). Snapshots are kept.")
+                return 0
+    print("sessionsteward hooks are not installed; nothing changed")
     return 0
 
 
@@ -630,6 +710,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Restore only these watched entries, named as "
                          "`log` shows them (default: all).")
     sub.add_parser("diet", help="Context-diet report.")
+    sub.add_parser("status", help="One screen: snapshots, changes since "
+                                  "the last one, hooks.")
+    sh = sub.add_parser("show", help="Print one file as an old snapshot "
+                                     "held it (changes nothing).")
+    sh.add_argument("sha")
+    sh.add_argument("path")
+    sub.add_parser("uninstall-hooks", help="Remove the hooks install-hooks "
+                                           "--write added (yours are kept).")
     ih = sub.add_parser("install-hooks",
                         help="Print (or --write) Claude Code hooks JSON.")
     ih.add_argument("--write", action="store_true",
@@ -663,7 +751,8 @@ def main(argv=None) -> int:
         "init": cmd_init, "watch": cmd_watch, "snap": cmd_snap,
         "precompact": cmd_precompact, "log": cmd_log, "diff": cmd_diff,
         "undo": cmd_undo, "restore": cmd_restore, "diet": cmd_diet, "gc": cmd_gc,
-        "install-hooks": cmd_install_hooks,
+        "install-hooks": cmd_install_hooks, "status": cmd_status,
+        "show": cmd_show, "uninstall-hooks": cmd_uninstall_hooks,
     }
     if args.cmd == "watch" and (args.add or args.remove):
         cmds["watch"] = cmd_watch_edit

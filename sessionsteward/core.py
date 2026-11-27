@@ -2357,7 +2357,86 @@ def _parse_settings(raw: bytes | None, path: str) -> dict:
     return settings
 
 
-def write_hooks_file(settings_path: str) -> str:
+def remove_hooks(settings: dict) -> dict:
+    """Drop the hooks sessionsteward wrote (see _is_ours); everything else,
+    the user's own hooks included, stays. A hook entry, event or `hooks` key
+    that this leaves empty is dropped too, but only if we emptied it."""
+    hooks = settings.get("hooks")
+    if hooks is None:
+        return settings
+    if not isinstance(hooks, dict):
+        raise SettingsError('"hooks" in the settings file is not an object')
+    for event in _HOOK_ARGS:
+        entries = hooks.get(event)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise SettingsError(f'"hooks.{event}" in the settings file is '
+                                f'not a list')
+        for e in list(entries):
+            if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
+                continue
+            kept = [h for h in e["hooks"] if not (
+                isinstance(h, dict) and _is_ours(event, h.get("command")))]
+            if len(kept) == len(e["hooks"]):
+                continue
+            if kept:
+                e["hooks"] = kept
+            else:
+                entries.remove(e)
+        if not entries:
+            del hooks[event]
+    if not hooks:
+        del settings["hooks"]
+    return settings
+
+
+def hooks_installed(settings_path: str) -> bool | None:
+    """True when both our hooks are in the settings file, False when not (or
+    there is no file), None when the file cannot be read as settings."""
+    try:
+        with open(os.path.realpath(settings_path), "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    try:
+        hooks = _parse_settings(raw, settings_path).get("hooks") or {}
+        return all(any(_is_ours(ev, c) for c in _hook_commands(hooks[ev]))
+                   for ev in _HOOK_ARGS)
+    except (SettingsError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def show_file(sha: str, path: str, project_root: str) -> bytes:
+    """The bytes of watched file `path` (as `log` names it, or relative to the
+    project root, or absolute) as snapshot `sha` holds it. Nothing is
+    written. StewardError when the file is not in that snapshot."""
+    root = _norm_root(project_root)
+    manifest = _manifest_at(sha)
+    tree = snapshot_tree(sha, manifest)
+    want = path.replace(os.sep, "/").rstrip("/")
+    target = os.path.normcase(os.path.abspath(os.path.join(
+        root, os.path.expanduser(path))))
+    held = []
+    for rel, ap in manifest.get("files", {}).items():
+        base = display_rel(rel)
+        for fap, blob in tree.items():
+            sub = os.path.relpath(fap, ap).replace(os.sep, "/")
+            name = base if sub == "." else f"{base}/{sub}"
+            held.append(name)
+            if name == want or os.path.normcase(fap) == target:
+                p = _run_git(REPO_DIR, ("cat-file", "blob", blob))
+                if p.returncode != 0:
+                    raise GitError(f"cannot read {path} from snapshot {sha[:7]}")
+                return p.stdout
+    more = f", ... {len(held) - 8} more" if len(held) > 8 else ""
+    raise StewardError(f"{path} is not in snapshot {sha[:7]} (it holds: "
+                       f"{', '.join(sorted(held)[:8]) or 'no files'}{more})")
+
+
+def write_hooks_file(settings_path: str, edit=None, create: bool = True) -> str:
     """Merge our hooks into the Claude Code settings file at settings_path.
     Returns settings_path.
 
@@ -2379,10 +2458,12 @@ def write_hooks_file(settings_path: str) -> str:
     except OSError as e:
         raise SettingsError(f"cannot read {settings_path}: "
                             f"{e.strerror or e}") from None
+    if raw is None and not create:
+        return settings_path
     settings = _parse_settings(raw, settings_path)
     before = json.dumps(settings, sort_keys=True)
     try:
-        merge_hooks(settings)
+        (edit or merge_hooks)(settings)
     except SettingsError as e:
         raise SettingsError(f"{settings_path}: {e}; it was not modified") \
             from None

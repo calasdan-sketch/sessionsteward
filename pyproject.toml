@@ -28,6 +28,9 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/calasdan-sketch/sessionsteward"
+Repository = "https://github.com/calasdan-sketch/sessionsteward"
+Issues = "https://github.com/calasdan-sketch/sessionsteward/issues"
+Changelog = "https://github.com/calasdan-sketch/sessionsteward/blob/main/CHANGELOG.md"
 
 [project.scripts]
 sessionsteward = "sessionsteward.cli:main"

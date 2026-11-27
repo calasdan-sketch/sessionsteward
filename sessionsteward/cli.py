@@ -7,7 +7,7 @@ config + memory files on every change. Instant undo, pre-compaction
 snapshots, and a context-diet report.
 
 Scope note: this is *session ops* (snapshots, undo, compaction guard).
-Memory *storage* is OneMemory's job - the boundary stays clean.
+Memory *storage* is Monomem's job - the boundary stays clean.
 
   sessionsteward init                  # set up the snapshots repo + first snapshot
   sessionsteward watch --add NOTES.md  # watch extra paths (also: ~/..., /abs/...)

@@ -1,45 +1,67 @@
-# Session Steward (`sessionsteward`)
+<!-- Image URLs are absolute on purpose: GitHub resolves relative paths, PyPI does not. -->
+![sessionsteward: Undo for CLAUDE.md and your agent memory files.](https://raw.githubusercontent.com/calasdan-sketch/sessionsteward/main/docs/brand/sessionsteward-banner.png)
 
-**Undo for CLAUDE.md.** sessionsteward git-snapshots your agent memory
-files — `CLAUDE.md`, `.claude/`, `AGENTS.md`, `~/.claude/CLAUDE.md`, Claude
-Code's auto-memory directory — and `sessionsteward undo` brings them back.
+**Undo for CLAUDE.md: sessionsteward saves your agent memory files as git snapshots and brings them back with one command.**
 
 ```bash
-pip install git+https://github.com/calasdan-sketch/sessionsteward
+pip install git+https://github.com/calasdan-sketch/sessionsteward && sessionsteward init
+```
+
+Needs Python 3.10 or newer and git. Nothing else to install.
+
+Real output from a throwaway project and home folder (the snapshots path is shortened; an agent overwrites `CLAUDE.md`, then `undo`):
+
+```text
+$ sessionsteward init
+snapshots repo: ~/.sessionsteward/snapshots
+watching: CLAUDE.md, CLAUDE.local.md, .claude, AGENTS.md, ~/.claude/CLAUDE.md, ~/.claude/projects/<project>/memory
+snapshot 406ef79 (initial)
+add more: sessionsteward watch --add <path>
+next: sessionsteward install-hooks --write   (snapshots on every session start and before compaction)
+$ # the agent overwrites CLAUDE.md with one bullet
+$ sessionsteward undo
+undone 1 step(s) -> 406ef79  initial snapshot
+  restored CLAUDE.md
+$ cat CLAUDE.md
+# Rules
+- Always run the full test suite before you claim success.
+- Never touch the payments module.
+- Use pnpm, not npm.
+```
+
+- **Instant undo.** Every snapshot is a commit in a private git repo on your machine (`~/.sessionsteward/snapshots`). `undo` steps back one snapshot, `restore <sha>` goes to a specific one, and every undo can itself be undone.
+- **Snapshots on their own.** `install-hooks --write` adds Claude Code hooks, so a snapshot is taken at every session start and before compaction. `watch` can also snapshot on change.
+- **Warns when a file shrinks.** If a watched file loses more than half its size, or disappears, `snap`, `log` and the other commands flag it and tell you to run `undo`. `diet` shows what is eating your context window.
+
+[![CI](https://github.com/calasdan-sketch/sessionsteward/actions/workflows/ci.yml/badge.svg)](https://github.com/calasdan-sketch/sessionsteward/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/sessionsteward)](https://pypi.org/project/sessionsteward/)
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Python](https://img.shields.io/badge/python-%3E%3D3.10-blue)
+
+---
+
+## Quickstart
+
+```bash
 sessionsteward init                      # one-time: snapshots repo + first snapshot
 sessionsteward install-hooks --write     # snapshot on every Claude Code session start and before compaction
+sessionsteward status                    # one screen: snapshots, changes since the last one, hooks
 sessionsteward undo                      # the agent clobbered CLAUDE.md? back it comes
 ```
 
-Coding agents silently degrade: compaction drops constraints, and one
-"remember this" can overwrite your 30-line CLAUDE.md with a single bullet —
-no warning, no undo. Every snapshot is a git commit in a private repo
-(`~/.sessionsteward/snapshots`), so you get instant undo, pre-compaction
-snapshots, a shrink guard, and a context-diet report showing what's eating
-the window.
+Run `sessionsteward --help` for every command. To go back from the hooks: `sessionsteward uninstall-hooks`.
 
-```bash
-$ sessionsteward snap -m "before letting the agent edit memory"
-$ # agent overwrites your 30-line CLAUDE.md with one bullet
-$ sessionsteward undo
-undone 1 step(s) -> a3f9c21  before letting the agent edit memory
-  restored CLAUDE.md
-  unchanged .claude
-```
+## Limits up front
 
-**Scope:** session *ops* (snapshots, undo, compaction guard) — not memory
-*storage*. That boundary stays clean.
+- It protects agent *memory and instruction files* (`CLAUDE.md`, `.claude/`, `AGENTS.md`, `~/.claude/CLAUDE.md`, Claude Code's auto-memory directory), not your source code. Use git for that.
+- Snapshots are taken at session start, before compaction, on `snap` and while `watch` runs. An edit made and clobbered between two snapshots is not recoverable.
+- It does not rewind the conversation.
+- **Snapshots store your memory files verbatim, so a secret pasted into one of them is kept in the snapshots repo too**, even after you delete it from the live file. The store is readable by you alone on Linux and macOS (mode 0700); on Windows it inherits your profile's permissions. Keep secrets out of `CLAUDE.md`, or delete the folder `~/.sessionsteward` if one slips in (that removes every snapshot).
+- Scope: session *ops* (snapshots, undo, compaction guard), not memory *storage*; that is Monomem's job. Claude Code's own `/rewind` only tracks files Claude edited in the current session and misses Bash-made and outside edits ([checkpointing docs](https://code.claude.com/docs/en/checkpointing)); sessionsteward fills that gap for memory files.
 
-**Limits, up front:** it protects agent *memory and instruction files*, not
-your source code (use git for that); snapshots are taken at session start,
-before compaction, on `snap` and while `watch` runs - an edit made and
-clobbered between two snapshots is not recoverable; it does not rewind the
-conversation. Claude Code's own `/rewind` checkpoints only track files
-Claude edited in the current session and miss Bash-made and outside edits
-([checkpointing docs](https://code.claude.com/docs/en/checkpointing)), which
-is the gap sessionsteward fills for memory files.
+Details for every command, the shrink guard, restore rules, Windows and macOS notes, hooks and the context diet follow below.
 
-## Install
+## Install (details)
 
 Zero dependencies — Python 3.10+ stdlib only (uses your system's git; if
 git is missing every command says so in one line and exits 2).
@@ -59,7 +81,7 @@ pip installs the `sessionsteward` command on every OS. Install it before
 running `install-hooks`: the hooks call the installed package with the
 interpreter you ran it from.
 
-## Usage
+## Usage (all commands)
 
 ```bash
 sessionsteward init                        # set up the snapshots repo + take the first snapshot

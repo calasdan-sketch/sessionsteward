@@ -2,6 +2,7 @@
 
 ## 0.1.4 - 2026-11-27
 
+- Docs: branded README with a banner, a real demo transcript, a "Limits up front" section that says snapshots hold memory files verbatim (a pasted secret persists), and project URLs in the package metadata. The `--help` scope note now says Monomem (was OneMemory).
 - New `status`: one screen with the snapshot count, whether your files changed
   since the newest snapshot, what is watched, and whether the hooks are
   installed (with the command to fix it).

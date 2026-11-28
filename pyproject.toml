@@ -9,7 +9,7 @@ description = "Undo for CLAUDE.md: git-snapshots your agent memory files and bri
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-authors = [{ name = "Calas Automations Inc.", email = "calasdan-sketch@users.noreply.github.com" }]
+authors = [{ name = "Calas Automations Inc.", email = "office@calasautomations.com" }]
 license-files = ["LICENSE"]
 keywords = ["claude-code", "agents", "CLAUDE.md", "snapshots", "undo", "compaction"]
 classifiers = [

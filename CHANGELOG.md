@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.6 - 2026-12-24
+
+- Fixed: a snapshot that was cut off left git's `index.lock` behind, and every
+  later snapshot failed on it. A lock older than 10 minutes is now cleared, and
+  a git call that times out cleans up after itself (lock, copies, loose objects).
+- Login files (`.credentials.json*`) are never put in a snapshot, not even when
+  named with `watch --add`. A restore leaves the live one in place.
+- With the home directory as the project, `.claude` is Claude Code's own folder
+  (transcripts, plugins, caches) and is no longer copied whole. Its `CLAUDE.md`
+  and memory folder still are; `watch --add .claude/rules` adds a part of it.
+- `status` says when the last save failed or did not finish, and no longer
+  advises `init` when the store exists but this project has no snapshot yet.
+
 ## 0.1.5 - 2026-11-27
 
 - `restore` / `undo` with an unknown snapshot name now repeats the name as typed in full. Before it cut the name to 7 characters (`no such snapshot: yesterd`).

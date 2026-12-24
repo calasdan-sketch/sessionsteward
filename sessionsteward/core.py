@@ -82,6 +82,15 @@ REPACK_LOOSE = 500
 # snapshotted. `.git` is always skipped too.
 IGNORE_PATTERNS = ["*.log", "*transcript*", "__pycache__", ".git", "node_modules"]
 
+# Login files are never copied into a snapshot, not even when the watch list
+# names one, and a restore leaves the live one in place.
+LOGIN_FILES = [".credentials.json*"]
+
+# git's own index.lock survives a git that was killed, and then every later
+# snapshot fails on it. One older than this (seconds) is cleared: we hold the
+# sessionsteward lock, and no git call of ours runs longer than 60 seconds.
+STALE_INDEX_LOCK = 600.0
+
 # Dependencies and build output are never your memory, and a virtualenv can
 # be hundreds of megabytes, so these directories are skipped too, wherever
 # they sit inside a watched directory (directories only: a FILE called
@@ -193,8 +202,14 @@ class SnapshotDamagedError(StewardError):
     snapshot cannot provably supply (a torn or incomplete snapshot)."""
 
 
+def _login_file(name: str) -> bool:
+    return any(fnmatch.fnmatch(name, pat) for pat in LOGIN_FILES)
+
+
 def _ignored_name(name: str) -> bool:
-    return any(fnmatch.fnmatch(name, pat) for pat in IGNORE_PATTERNS)
+    return _login_file(name) or any(
+        fnmatch.fnmatch(name, pat) for pat in IGNORE_PATTERNS
+    )
 
 
 def _ignored_dir(parent: str, name: str) -> bool:
@@ -402,6 +417,17 @@ def _is_snapshots_repo(repo: str) -> bool:
     return os.path.abspath(repo) == os.path.abspath(REPO_DIR)
 
 
+def _index_lock() -> str:
+    return os.path.join(REPO_DIR, ".git", "index.lock")
+
+
+def _index_lock_is_stale() -> bool:
+    try:
+        return time.time() - os.path.getmtime(_index_lock()) > STALE_INDEX_LOCK
+    except OSError:
+        return False
+
+
 def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProcess:
     """subprocess.run of a git command with the failure modes that are not
     git's own exit code turned into GitError: no git on PATH, a hang.
@@ -414,6 +440,7 @@ def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProc
     where = ["-C", repo]
     if _is_snapshots_repo(repo):
         where += ["--git-dir", os.path.join(repo, ".git"), "--work-tree", repo]
+    had_lock = os.path.lexists(_index_lock())
     try:
         return subprocess.run(
             [*GIT, *where, *args], capture_output=True, timeout=60, env=_git_env(), **kw
@@ -424,6 +451,10 @@ def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProc
             "(https://git-scm.com/downloads)"
         ) from None
     except subprocess.TimeoutExpired:
+        if _is_snapshots_repo(repo) and getattr(_held, "depth", 0) and not had_lock:
+            # the git we just killed left it; nobody else writes here now
+            with contextlib.suppress(OSError):
+                os.unlink(_index_lock())
         raise GitError(f"git {' '.join(args)} did not finish within 60s") from None
     except OSError as e:  # not executable, wrong format, out of processes
         raise GitError(f"cannot run git: {e.strerror or e}") from None
@@ -707,6 +738,8 @@ def unwatchable_reason(abspath: str, project_root: str) -> tuple[str, str] | Non
     repo = os.path.abspath(REPO_DIR)
     stores = [os.path.normcase(p) for p in dict.fromkeys((repo, _real(repo)))]
     for path in dict.fromkeys((abspath, _real(abspath))):
+        if _login_file(os.path.basename(path)):
+            return ("a login file", "logins are never put in a snapshot")
         if _same_dir(path, root):
             return (
                 "the project root itself",
@@ -847,6 +880,16 @@ def _on_disk_files(
     }
 
 
+def claude_home_skipped(project_root: str) -> bool:
+    """Is this project's `.claude` Claude Code's own folder (the project is
+    the home directory)? It holds every transcript, plugin and cache, so the
+    default entry does not copy it whole; the memory files in it have entries
+    of their own, and `watch --add .claude/rules` adds a folder."""
+    return ".claude" in watch_list() and _same_dir(
+        os.path.join(_norm_root(project_root), ".claude"), _claude_config_dir()
+    )
+
+
 def _watched_entries(project_root: str) -> list[tuple[str, str]]:
     """[(watch-list entry, absolute path)] for the watched paths that
     exist now, deduped by path (the first entry naming a path wins).
@@ -868,7 +911,10 @@ def _watched_entries(project_root: str) -> list[tuple[str, str]]:
     by_fold: dict[str, list[str]] = {}
     listings: dict[str, list[str]] = {}
     root = _norm_root(project_root)
+    skip_home = claude_home_skipped(root)
     for rel in watch_list():
+        if rel == ".claude" and skip_home:
+            continue
         p = _expand_watch_entry(rel, project_root)
         # A regular file or a directory (or a link to one). A named pipe,
         # socket or device cannot be snapshotted - reading a pipe blocks
@@ -1309,7 +1355,90 @@ def _mirror_entry(ap: str, dest: str, too_big: list | None) -> None:
         _copy_content(ap, dest)
 
 
+def save_record_path() -> str:
+    """Saves that were started and not finished: {project root: {"at": when,
+    "error": why, or null}}. Next to the lock, outside the work tree."""
+    return os.path.join(os.path.dirname(REPO_DIR) or ".", "unfinished.json")
+
+
+def _load_save_record() -> dict:
+    try:
+        with open(save_record_path(), encoding="utf-8") as f:
+            record = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(record, dict):
+        return {}
+    return {k: v for k, v in record.items() if isinstance(v, dict)}
+
+
+def _record_save(project_root: str, entry: dict | None) -> None:
+    """Note a started or failed save; None = it worked. Best effort: the
+    record must never be the reason a save fails."""
+    root = _norm_root(project_root)
+    record = {k: v for k, v in _load_save_record().items() if k != root}
+    if entry is not None:
+        record[root] = entry
+    with contextlib.suppress(OSError):
+        if record:
+            with open(save_record_path(), "w", encoding="utf-8") as f:
+                json.dump(record, f, indent=2)
+        elif os.path.lexists(save_record_path()):
+            os.unlink(save_record_path())
+
+
+def save_problem(project_root: str) -> str | None:
+    """What is wrong with saving, in one line for `status`, or None."""
+    entry = _load_save_record().get(_norm_root(project_root))
+    if entry:
+        at = entry.get("at")
+        if entry.get("error"):
+            return f"last save FAILED ({at}): {entry['error']}"
+        return f"the save started {at} did not finish (cut off, or still running)"
+    if _index_lock_is_stale():
+        return (
+            f"a save that was cut off left {_index_lock()}; "
+            f"the next `sessionsteward snap` clears it"
+        )
+    return None
+
+
+def _drop_partial_save() -> None:
+    """Clear the copies a failed save left behind: the mirror, and objects no
+    snapshot uses. A git that still holds index.lock keeps its objects."""
+    with contextlib.suppress(OSError):
+        _remove_mirror(os.path.join(REPO_DIR, "files"))
+    if not os.path.lexists(_index_lock()):
+        with contextlib.suppress(GitError):
+            _git(REPO_DIR, "read-tree", "--empty")
+            _git(REPO_DIR, "prune", "--expire=now")
+
+
 def _snap(
+    project_root: str,
+    message: str,
+    too_big: list | None = None,
+    failed: list | None = None,
+) -> str:
+    """_snap_files(), with the store kept usable when it fails. The caller
+    holds the lock."""
+    if _index_lock_is_stale():
+        with contextlib.suppress(OSError):
+            os.unlink(_index_lock())
+    at = time.strftime("%Y-%m-%d %H:%M")
+    _record_save(project_root, {"at": at, "error": None})
+    try:
+        sha = _snap_files(project_root, message, too_big, failed)
+    except (StewardError, OSError) as e:
+        _record_save(project_root, {"at": at, "error": str(e)})
+        if isinstance(e, GitError):
+            _drop_partial_save()
+        raise
+    _record_save(project_root, None)
+    return sha
+
+
+def _snap_files(
     project_root: str,
     message: str,
     too_big: list | None = None,
@@ -1791,6 +1920,8 @@ def snapshot_tree(sha: str, manifest: dict | None = None) -> dict[str, str]:
         parts = meta.split()
         if len(parts) < 3 or parts[1] != "blob":
             continue
+        if _login_file(path.rsplit("/", 1)[-1]):
+            continue  # in a snapshot from a version that stored them
         rel = path[len("files/") :]
         if rel in files:
             out[files[rel]] = parts[2]
@@ -1983,6 +2114,21 @@ def _unpack_folder(archive: bytes, prefix: str, dest: str) -> None:
             tf.extractall(dest, members=members)
 
 
+def _return_login_files(trashed: str, live: str, report: list[str]) -> None:
+    """Move the login files of a folder that went to the trash back to the
+    live folder: snapshots do not hold them, so a restore would sign you out."""
+    for root, dirs, names in os.walk(trashed):
+        dirs[:] = [d for d in dirs if not _ignored_dir(root, d)]
+        for name in filter(_login_file, names):
+            src = os.path.join(root, name)
+            dest = os.path.join(live, os.path.relpath(src, trashed))
+            try:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.move(src, dest)
+            except OSError as e:
+                report.append(f"skipped {dest}: {e.strerror or e}; it is in {src}")
+
+
 def _swap_via_trash(
     ap: str, put_in_place, trash_dir: str, report: list[str], trashed: list[str]
 ) -> bool:
@@ -2019,6 +2165,8 @@ def _swap_via_trash(
         trashed.remove(dest)
         report.append(f"skipped {ap}: {why} (left untouched)")
         return False
+    if dest is not None and os.path.isdir(dest) and os.path.isdir(ap):
+        _return_login_files(dest, ap, report)
     return True
 
 

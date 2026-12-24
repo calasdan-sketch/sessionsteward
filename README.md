@@ -356,7 +356,9 @@ and an older one that other users could enter is tightened the next time a
 command that writes runs; a mirrored file never gets more access than your
 own (a 0600 file is mirrored 0600), and a restore never gives your own files
 more access than they had either (see what a snapshot holds). Everything you
-watch is copied, so a secret in `CLAUDE.local.md` is in the store too.
+watch is copied, so a secret in `CLAUDE.local.md` is in the store too. The one
+exception is Claude Code's login file (`.credentials.json`), which is never
+copied.
 Windows has no such mode: the folder inherits the permissions of your
 profile.
 

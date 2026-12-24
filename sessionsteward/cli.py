@@ -308,8 +308,14 @@ def cmd_show(args) -> int:
 def cmd_status(args) -> int:
     root = os.path.abspath(args.root)
     print(f"project: {root}")
-    snaps = core_mod.log(10000, project_root=args.root) if core_mod.repo_ready() else []
-    if not snaps:
+    ready = core_mod.repo_ready()
+    snaps = core_mod.log(10000, project_root=args.root) if ready else []
+    problem = core_mod.save_problem(args.root)
+    if problem:
+        print(f"PROBLEM: {problem}")
+    if not snaps and ready:
+        print("snapshots: none for this project yet; run: sessionsteward snap")
+    elif not snaps:
         print("snapshots: none - not set up here yet; run: sessionsteward init")
     else:
         print(
@@ -326,6 +332,11 @@ def cmd_status(args) -> int:
     found = core_mod.watched_paths(args.root)
     print(f"watching: {', '.join(core_mod.watch_list())}")
     print(f"present now: {len(found)} path(s)")
+    if core_mod.claude_home_skipped(args.root):
+        print(
+            "note: .claude here is Claude Code's own folder and is not copied "
+            "whole; `watch --add .claude/<folder>` adds a part of it"
+        )
     state = core_mod.hooks_installed(_settings_path())
     if state:
         print("hooks: installed")

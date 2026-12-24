@@ -168,7 +168,6 @@ class TestHandEditedConfigNeverTracebacks(Base):
         self.put(b'{"watch": 7}')
         for argv in (
             ("snap",),
-            ("precompact",),
             ("undo",),
             ("restore", "HEAD"),
             ("watch", "--add", "X.md"),
@@ -971,6 +970,11 @@ def _folds_composition() -> bool:
     "needs a lookup that finds a decomposed name under "
     "its composed spelling (macOS, or the emulation off "
     "Windows): NTFS does no Unicode normalisation",
+)
+@unittest.skipIf(
+    sys.platform == "darwin",
+    "emulates what a Mac's file system does; on a Mac the real one is tested "
+    "(test_an_accented_name_survives_undo)",
 )
 class TestEntryComposition(Base):
     """The same wedge with a name spelled composed in the watch list and

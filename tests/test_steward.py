@@ -586,12 +586,9 @@ class TestSteward(unittest.TestCase):
 
         for cmd in (core_mod.HOOK_PRECOMPACT_CMD, core_mod.HOOK_SESSIONSTART_CMD):
             self.assertFalse(cmd.startswith("sessionsteward"), cmd)
-            if os.name == "nt":
-                self.assertTrue(cmd.startswith(f'"{sys.executable}" '), cmd)
-            else:
-                self.assertEqual(
-                    shlex.split(cmd)[:3], [sys.executable, "-m", "sessionsteward"]
-                )
+            script = core_mod._console_script()
+            want = [script] if script else [sys.executable, "-I", "-m"]
+            self.assertEqual(shlex.split(cmd)[: len(want)], want)
 
     def test_hook_cmd_quotes_paths_with_spaces(self):
         from unittest import mock
@@ -600,8 +597,9 @@ class TestSteward(unittest.TestCase):
         with (
             mock.patch.object(core_mod.sys, "executable", exe),
             mock.patch.object(core_mod.os, "name", "nt"),
+            mock.patch.object(core_mod, "_console_script", return_value=None),
         ):
-            self.assertEqual(core_mod._self_cmd(), f'"{exe}" -m sessionsteward')
+            self.assertEqual(core_mod._self_cmd(), f'"{exe}" -I -m sessionsteward')
 
     def test_install_hooks_upgrades_legacy_bare_command(self):
         settings_path = os.path.join(self._tmp, "settings.json")
@@ -1042,10 +1040,12 @@ class TestSteward(unittest.TestCase):
             core_mod.REPO_DIR, "ls-tree", "-r", "--name-only", "HEAD"
         ).splitlines()
         self.assertIn(f"files/{rel}", names)
-        files_dir = os.path.realpath(os.path.join(core_mod.REPO_DIR, "files"))
+        # real paths on both sides: macOS /private/var, Windows long names
+        repo = os.path.realpath(core_mod.REPO_DIR)
+        files_dir = os.path.join(repo, "files")
         for n in names:
             real = os.path.realpath(os.path.join(core_mod.REPO_DIR, n))
-            self.assertTrue(real.startswith(os.path.join(core_mod.REPO_DIR, "")), n)
+            self.assertTrue(real.startswith(os.path.join(repo, "")), n)
         self.assertFalse(
             os.path.exists(os.path.join(os.path.dirname(tmp), "outside2"))
         )  # no stray mirror either
@@ -1188,7 +1188,7 @@ class TestSteward(unittest.TestCase):
         real_run = core_mod.subprocess.run
 
         def no_git(cmd, *a, **kw):
-            if cmd and cmd[0] == "git":
+            if cmd and os.path.basename(cmd[0]) in ("git", "git.exe"):
                 raise FileNotFoundError(2, "No such file or directory", "git")
             return real_run(cmd, *a, **kw)
 
@@ -1713,6 +1713,10 @@ class TestSteward(unittest.TestCase):
         os.symlink(shared_claude, claude)
         commands = os.path.join(self.proj, ".claude", "commands")
         os.symlink(os.path.join(shared, "cmds"), commands)
+        # a link out of the watched folder is followed on request only
+        follow = mock.patch.dict(os.environ, {"SESSIONSTEWARD_FOLLOW_LINKS": "1"})
+        follow.start()
+        self.addCleanup(follow.stop)
         settings = os.path.join(self.proj, ".claude", "settings.json")
         self._cli("init")
         a_sha = core_mod.log(1, project_root=self.proj)[0]["sha"]

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.7 - 2026-12-24
+
+**Security release. After upgrading, run `sessionsteward install-hooks --write`
+once**; it rewrites the hooks in place. `status` says `UNSAFE` until you do.
+
+- Security: the hooks ran `python -m sessionsteward`, which imports from the
+  project folder first, so a cloned repository could run its own code at session
+  start. They now call the installed command by absolute path.
+- Security (Windows): `git` was looked up in the current folder before `PATH`,
+  so a project holding a `git.exe` could have it run. It is now taken from
+  `PATH` only.
+- Security: a link or junction that leads outside a watched folder
+  (`.claude/out -> ~/.ssh`) is no longer copied into the store. Behaviour
+  change: if you link commands or skills in from elsewhere, turn it back on with
+  `watch --follow-links`. Link loops no longer multiply a snapshot, and one
+  snapshot copies at most 500 MB (`SESSIONSTEWARD_MAX_SNAPSHOT_MB`).
+- `undo` and `restore` no longer move what a snapshot cannot hold
+  (`node_modules`, `.venv`, a skill's own `.git`, oversized files) to the trash.
+- A failed `precompact` hook exits 1 instead of 2, which Claude Code reads as
+  "do not compact". The hooks have a 60 second timeout.
+- The auto-memory folder is found when the project path has two spellings
+  (macOS `/var` and `/private/var`, Windows short names).
+- `diff` accepts only snapshot ids and `HEAD`.
+- A leftover `index.lock` is cleared after 2 minutes instead of 10.
+
 ## 0.1.6 - 2026-12-24
 
 - Fixed: a snapshot that was cut off left git's `index.lock` behind, and every

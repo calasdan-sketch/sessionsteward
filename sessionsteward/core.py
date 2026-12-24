@@ -22,7 +22,6 @@ import collections
 import contextlib
 import errno
 import fnmatch
-import functools
 import hashlib
 import io
 import json
@@ -34,6 +33,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import threading
@@ -89,7 +89,7 @@ LOGIN_FILES = [".credentials.json*"]
 # git's own index.lock survives a git that was killed, and then every later
 # snapshot fails on it. One older than this (seconds) is cleared: we hold the
 # sessionsteward lock, and no git call of ours runs longer than 60 seconds.
-STALE_INDEX_LOCK = 600.0
+STALE_INDEX_LOCK = 120.0
 
 # Dependencies and build output are never your memory, and a virtualenv can
 # be hundreds of megabytes, so these directories are skipped too, wherever
@@ -417,6 +417,21 @@ def _is_snapshots_repo(repo: str) -> bool:
     return os.path.abspath(repo) == os.path.abspath(REPO_DIR)
 
 
+def _git_program() -> str:
+    """git by absolute path on Windows, where a bare `git` is looked up in the
+    working directory first: a hook runs in the project, and a project can
+    hold a git.exe of its own. Elsewhere only PATH is searched."""
+    if os.name != "nt":
+        return GIT[0]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip('"')
+        if os.path.isabs(folder):
+            path = os.path.join(folder, "git.exe")
+            if os.path.isfile(path):
+                return path
+    raise FileNotFoundError(errno.ENOENT, "git.exe is not on PATH", "git")
+
+
 def _index_lock() -> str:
     return os.path.join(REPO_DIR, ".git", "index.lock")
 
@@ -443,7 +458,11 @@ def _run_git(repo: str, args: tuple[str, ...], **kw) -> subprocess.CompletedProc
     had_lock = os.path.lexists(_index_lock())
     try:
         return subprocess.run(
-            [*GIT, *where, *args], capture_output=True, timeout=60, env=_git_env(), **kw
+            [_git_program(), *GIT[1:], *where, *args],
+            capture_output=True,
+            timeout=60,
+            env=_git_env(),
+            **kw,
         )
     except FileNotFoundError:
         raise GitError(
@@ -638,6 +657,23 @@ def _project_slug(path: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
+def _spellings(candidates: list[str], root: str) -> list[str]:
+    """Every way the same folders may be written. git reports a real path
+    (macOS /private/var/..., Windows long names) while Claude Code named the
+    folder after the path it was started in (/var/..., 8.3 short names): for
+    each candidate also its real path, and the parent of `root`, as given,
+    that is the same folder."""
+    parents = [root]
+    while os.path.dirname(parents[-1]) != parents[-1]:
+        parents.append(os.path.dirname(parents[-1]))
+    real_parents = [(p, _real(p)) for p in parents]
+    out: list[str] = []
+    for cand in candidates:
+        real = _real(cand)
+        out += [cand, real, *(p for p, r in real_parents if r == real)]
+    return list(dict.fromkeys(out))
+
+
 def auto_memory_dir(project_root: str) -> str | None:
     """Claude Code's auto-memory directory for project_root
     (~/.claude/projects/<project>/memory), or None when none exists.
@@ -674,6 +710,7 @@ def auto_memory_dir(project_root: str) -> str | None:
     except GitError:
         pass
     candidates.append(root)
+    candidates = _spellings(candidates, root)
     projects = os.path.join(_claude_config_dir(), "projects")
     for cand in candidates:
         d = os.path.join(projects, _project_slug(cand), "memory")
@@ -1074,33 +1111,143 @@ def _remove_mirror(path: str) -> None:
             retry(os.unlink, path, None)
 
 
-def _not_copied(
-    dirpath: str, names: list[str], too_big: list | None = None
-) -> set[str]:
-    """copytree's ignore: the IGNORE_PATTERNS, the virtual environments and
-    build output (_ignored_dir), everything that is not a regular file or a
-    directory once links are followed - copying a named pipe blocks for ever
-    or fails, a socket or a device cannot be copied at all, a dangling link
-    has nothing behind it - and regular files over max_file_bytes(), which
-    are appended to too_big as (path, size)."""
+MAX_SNAPSHOT_MB = 500.0  # what one snapshot may copy out of watched folders
+MAX_WALK_DEPTH = 64  # folder levels below a watched folder
+_REPARSE_MOUNT_POINT = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: a junction
+
+
+def max_snapshot_bytes() -> int | None:
+    """The most one snapshot copies out of watched folders, or None for no
+    cap. SESSIONSTEWARD_MAX_SNAPSHOT_MB overrides MAX_SNAPSHOT_MB; 0 = no cap;
+    anything that is not a finite number >= 0 is ignored."""
+    raw = os.environ.get("SESSIONSTEWARD_MAX_SNAPSHOT_MB")
+    try:
+        megabytes = float(raw) if raw and raw.strip() else MAX_SNAPSHOT_MB
+    except ValueError:
+        megabytes = MAX_SNAPSHOT_MB
+    if not 0 <= megabytes < float("inf"):
+        megabytes = MAX_SNAPSHOT_MB
+    try:
+        return int(megabytes * 1024 * 1024) or None
+    except OverflowError:
+        return None
+
+
+def follow_external_links() -> bool:
+    """May a walk of a watched folder follow a link that leads OUTSIDE it
+    (`.claude/out -> ~/.ssh`)? Not unless you opted in: the files behind it
+    would be copied into the store. SESSIONSTEWARD_FOLLOW_LINKS=1 or `watch
+    --follow-links` opts in. A watched entry that is itself a link is always
+    followed."""
+    env = os.environ.get("SESSIONSTEWARD_FOLLOW_LINKS", "").strip().lower()
+    if env:
+        return env in ("1", "true", "yes", "on")
+    try:
+        return load_config().get("follow_links") is True
+    except StewardError:
+        return False
+
+
+class _Budget:
+    """Total bytes one snapshot (or one comparison) may walk, shared by every
+    watched folder; files refused for it are listed in `skipped`."""
+
+    def __init__(self) -> None:
+        self.cap = max_snapshot_bytes()
+        self.used = 0
+        self.skipped: list = []
+
+    def take(self, path: str, size: int) -> bool:
+        if self.cap is not None and self.used + size > self.cap:
+            self.skipped.append((path, size))
+            return False
+        self.used += size
+        return True
+
+
+def _is_link(path: str) -> bool:
+    """A symlink or, on Windows, an NTFS junction. os.path.islink() is False
+    for a junction, but os.walk follows it like a link: one that points at a
+    parent loops, one that points at ~/.ssh copies your keys."""
+    if os.path.islink(path):
+        return True
+    if os.name != "nt":
+        return False
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return getattr(st, "st_reparse_tag", 0) == _REPARSE_MOUNT_POINT
+
+
+def _leads_outside(path: str, top_real: str) -> bool:
+    """Is path, links followed, anywhere but in the folder top_real?"""
+    real = os.path.normcase(os.path.realpath(path))
+    return not _inside(real, os.path.normcase(top_real))
+
+
+def _walk_files(
+    top: str,
+    budget: _Budget,
+    too_big: list | None = None,
+    on_dir=None,
+    left_out: dict | None = None,
+):
+    """Yield (path, size) for every file of the watched folder `top` that
+    belongs in a snapshot, in a stable order. The one walk behind snapshots
+    and the comparison with them: what is compared must be what went in.
+
+    Left out: IGNORE_PATTERNS and login files, virtual environments and build
+    output, pipes, sockets, devices and dangling links, files over
+    max_file_bytes() (appended to too_big as (path, size)) and what no longer
+    fits the budget. Linked folders are walked, except one that loops or was
+    walked already, and one that leads outside `top` unless
+    follow_external_links(). on_dir(path) is called for each folder walked.
+    left_out collects what you did not ask to leave out: "outside" (links out
+    of `top`) and "deep" (folders below MAX_WALK_DEPTH levels)."""
     limit = max_file_bytes()
-    skip = set()
-    for name in names:
-        full = os.path.join(dirpath, name)
-        if _ignored_name(name):
-            skip.add(name)
-        elif os.path.isdir(full):
-            if _ignored_dir(dirpath, name):
-                skip.add(name)
-        else:
-            size = _regular_size(full)
+    top_real = os.path.realpath(top)
+    outside_ok = follow_external_links()
+    seen = {os.path.normcase(top_real)}
+    top_depth = top.rstrip(os.sep).count(os.sep)
+    notes = {} if left_out is None else left_out
+    for root, dirs, files in os.walk(top, followlinks=True):
+        if on_dir is not None:
+            on_dir(root)
+        too_deep = root.rstrip(os.sep).count(os.sep) - top_depth >= MAX_WALK_DEPTH
+        keep = []
+        for name in sorted(dirs):
+            full = os.path.join(root, name)
+            if _ignored_dir(root, name):
+                continue
+            if too_deep:
+                notes.setdefault("deep", []).append(full)
+                continue
+            linked = _is_link(full)
+            real = os.path.normcase(os.path.realpath(full)) if linked else ""
+            if linked and (real in seen or _inside(os.path.normcase(top_real), real)):
+                continue  # a loop, or somewhere already walked
+            if not outside_ok and _leads_outside(full, top_real):
+                notes.setdefault("outside", []).append(full)
+                continue
+            if linked:
+                seen.add(real)
+            keep.append(name)
+        dirs[:] = keep
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            # regular files only (links followed): opening a named pipe
+            # blocks for ever, a socket or a device cannot be copied at all
+            size = None if _ignored_name(name) else _regular_size(full)
             if size is None:
-                skip.add(name)
+                continue
+            if not outside_ok and _is_link(full) and _leads_outside(full, top_real):
+                notes.setdefault("outside", []).append(full)
             elif limit is not None and size > limit:
-                skip.add(name)
                 if too_big is not None:
                     too_big.append((full, size))
-    return skip
+            elif budget.take(full, size):
+                yield full, size
 
 
 def _copy_content(src: str, dst: str) -> str:
@@ -1322,35 +1469,47 @@ def snap(project_root: str, message: str) -> str:
 
 
 def snap_report(
-    project_root: str, message: str, failed: list | None = None
+    project_root: str,
+    message: str,
+    failed: list | None = None,
+    left_out: dict | None = None,
 ) -> tuple[str, list]:
     """snap(), plus the files it left out for being over max_file_bytes():
     (sha, [(path, size), ...]) in path order. `failed`, if given, collects
     (path, OSError) for watched entries that could not be copied (they are
-    left out; the others are snapshotted)."""
+    left out; the others are snapshotted). `left_out`, if given, is filled
+    with the links and folders _walk_files() left out unasked."""
     too_big: list = []
     with locked():
-        sha = _snap(project_root, message, too_big, failed)
+        sha = _snap(project_root, message, too_big, failed, left_out)
     return sha, sorted(set(too_big))
 
 
-def _mirror_entry(ap: str, dest: str, too_big: list | None) -> None:
+def _mirror_entry(
+    ap: str, dest: str, too_big: list | None, budget: _Budget, left_out: dict | None
+) -> None:
     """Copy one watched path into the mirror at dest."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    # _copy_content, not copy2/copytree's default: the mirror must never
-    # inherit read-only modes, or the next snap cannot replace it.
-    # (dirs_exist_ok / the lexists check: a watched file inside a
-    # watched dir, e.g. ~/.claude/CLAUDE.md with ~ as the project.)
+    # _copy_content, not copy2: the mirror must never inherit read-only
+    # modes, or the next snap cannot replace it.
+    # (exist_ok / the lexists check: a watched file inside a watched dir,
+    # e.g. ~/.claude/CLAUDE.md with ~ as the project.)
     if os.path.isdir(ap):
-        # Symlinks are followed: the mirror holds the content behind
-        # them (restore() never writes it back through the link).
-        shutil.copytree(
-            ap,
-            dest,
-            copy_function=_copy_content,
-            ignore=functools.partial(_not_copied, too_big=too_big),
-            dirs_exist_ok=True,
-        )
+        # Links are followed within the limits of _walk_files: the mirror
+        # holds the content behind them (restore() never writes it back
+        # through the link).
+        def mirrored(path: str) -> str:
+            return os.path.normpath(os.path.join(dest, os.path.relpath(path, ap)))
+
+        def make_dir(path: str) -> None:
+            os.makedirs(mirrored(path), exist_ok=True)
+            if os.name != "nt":  # as private as the folder, but ours to write
+                with contextlib.suppress(OSError):
+                    mode = os.stat(path).st_mode & 0o777
+                    os.chmod(mirrored(path), mode | 0o700)
+
+        for full, _size in _walk_files(ap, budget, too_big, make_dir, left_out):
+            _copy_content(full, mirrored(full))
     elif not os.path.lexists(dest):
         _copy_content(ap, dest)
 
@@ -1419,6 +1578,7 @@ def _snap(
     message: str,
     too_big: list | None = None,
     failed: list | None = None,
+    left_out: dict | None = None,
 ) -> str:
     """_snap_files(), with the store kept usable when it fails. The caller
     holds the lock."""
@@ -1428,7 +1588,7 @@ def _snap(
     at = time.strftime("%Y-%m-%d %H:%M")
     _record_save(project_root, {"at": at, "error": None})
     try:
-        sha = _snap_files(project_root, message, too_big, failed)
+        sha = _snap_files(project_root, message, too_big, failed, left_out)
     except (StewardError, OSError) as e:
         _record_save(project_root, {"at": at, "error": str(e)})
         if isinstance(e, GitError):
@@ -1443,6 +1603,7 @@ def _snap_files(
     message: str,
     too_big: list | None = None,
     failed: list | None = None,
+    left_out: dict | None = None,
 ) -> str:
     if not repo_ready():
         init_repo()
@@ -1468,10 +1629,11 @@ def _snap_files(
         _remove_mirror(files_dir)
     os.makedirs(files_dir)
     copied = []
+    budget = _Budget()
     for item in plan:
         rel, ap, dest = item
         try:
-            _mirror_entry(ap, dest, too_big)
+            _mirror_entry(ap, dest, too_big, budget, left_out)
         except OSError as e:
             # One entry that cannot be mirrored (a path past Windows' limit)
             # must not stop the others from being snapshotted.
@@ -1485,6 +1647,8 @@ def _snap_files(
     plan = copied
     kinds = {rel: kinds[rel] for rel, _, _ in plan}
     manifest = {rel: ap for rel, ap, _ in plan}
+    if too_big is not None:
+        too_big.extend(budget.skipped)
     if too_big:
         # The limit is for what a walk of a watched folder finds. A file the
         # watch list names itself was copied above whatever its size - it is
@@ -1844,38 +2008,13 @@ def check_restore(sha: str, project_root: str | None = None) -> dict:
 
 
 def iter_files(paths: list[str]):
-    """Yield every regular file under the watched paths (directories
-    walked, IGNORE_PATTERNS applied, virtual environments and build output
-    left out, files inside a directory over max_file_bytes() left out; pipes,
-    sockets, devices and dangling links skipped), in a stable order. This is
-    the set snap() mirrors: what is compared with a snapshot must be what
-    went into it.
-
-    Symlinked directories are walked (snap() mirrors what is behind
-    them, so the live tree must see the same files), with a guard so a
-    link back into the tree cannot loop forever."""
-    limit = max_file_bytes()
+    """Yield every regular file under the watched paths that snap() mirrors
+    (see _walk_files), in a stable order."""
+    budget = _Budget()
     for ap in paths:
         if os.path.isdir(ap):
-            seen: set[str] = set()
-            for root, dirs, files in os.walk(ap, followlinks=True):
-                seen.add(os.path.realpath(root))
-                keep = []
-                for d in sorted(dirs):
-                    if _ignored_dir(root, d):
-                        continue
-                    full = os.path.join(root, d)
-                    if os.path.islink(full) and os.path.realpath(full) in seen:
-                        continue
-                    keep.append(d)
-                dirs[:] = keep
-                for fn in sorted(files):
-                    full = os.path.join(root, fn)
-                    # regular files only (links followed): the callers
-                    # open() what they get, and a named pipe never returns
-                    size = None if _ignored_name(fn) else _regular_size(full)
-                    if size is not None and (limit is None or size <= limit):
-                        yield full
+            for full, _size in _walk_files(ap, budget):
+                yield full
         elif os.path.isfile(ap):
             yield ap
 
@@ -2036,7 +2175,7 @@ def _links_under(top: str) -> list[str]:
         dirs[:] = [d for d in dirs if not _ignored_dir(root, d)]
         for name in dirs + files:
             full = os.path.join(root, name)
-            if os.path.islink(full):
+            if _is_link(full):
                 links.append(full)
     return links
 
@@ -2114,19 +2253,63 @@ def _unpack_folder(archive: bytes, prefix: str, dest: str) -> None:
             tf.extractall(dest, members=members)
 
 
-def _return_login_files(trashed: str, live: str, report: list[str]) -> None:
-    """Move the login files of a folder that went to the trash back to the
-    live folder: snapshots do not hold them, so a restore would sign you out."""
-    for root, dirs, names in os.walk(trashed):
-        dirs[:] = [d for d in dirs if not _ignored_dir(root, d)]
+def unsnapshotted_items(top: str) -> list[str]:
+    """The top-most paths in the watched folder `top` that _walk_files()
+    leaves out: ignored names, a login file, a skill's own .git, links that
+    lead outside, oversized files... A snapshot cannot hold them, so a restore
+    must not take them away. (Links that are walked are _keep_links' job.)"""
+    walked: set[str] = set()
+    held = {
+        os.path.normcase(full)
+        for full, _size in _walk_files(
+            top, _Budget(), None, lambda d: walked.add(os.path.normcase(d))
+        )
+    }
+    out: list[str] = []
+    todo = [top]
+    while todo:
+        folder = todo.pop()
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for name in names:
+            full = os.path.join(folder, name)
+            key = os.path.normcase(full)
+            if key in walked:
+                if not _is_link(full):
+                    todo.append(full)
+            elif key not in held:
+                out.append(full)
+    return sorted(out)
+
+
+def _put_back(live: str, trashed: str, items: list[str], report: list[str]) -> None:
+    """Move `items` (paths under the folder `live`, whose old copy is now
+    `trashed`) back to where they were, unless the restored folder has
+    something by that name."""
+    for item in items:
+        src = os.path.join(trashed, os.path.relpath(item, live))
+        if not os.path.lexists(src) or os.path.lexists(item):
+            continue
+        try:
+            os.makedirs(os.path.dirname(item), exist_ok=True)
+            shutil.move(src, item)
+        except OSError as e:
+            report.append(
+                f"skipped {item}: could not put it back from the trash "
+                f"({e.strerror or e}); it is in {src}"
+            )
+            continue
+        report.append(f"kept {item}: not part of any snapshot (left in place)")
+
+
+def _drop_login_files(staged: str) -> None:
+    """Take login files out of an unpacked snapshot: versions before 0.1.6
+    stored them, and an old login must not replace the one in use."""
+    for root, _dirs, names in os.walk(staged):
         for name in filter(_login_file, names):
-            src = os.path.join(root, name)
-            dest = os.path.join(live, os.path.relpath(src, trashed))
-            try:
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                shutil.move(src, dest)
-            except OSError as e:
-                report.append(f"skipped {dest}: {e.strerror or e}; it is in {src}")
+            os.unlink(os.path.join(root, name))
 
 
 def _swap_via_trash(
@@ -2165,8 +2348,6 @@ def _swap_via_trash(
         trashed.remove(dest)
         report.append(f"skipped {ap}: {why} (left untouched)")
         return False
-    if dest is not None and os.path.isdir(dest) and os.path.isdir(ap):
-        _return_login_files(dest, ap, report)
     return True
 
 
@@ -2287,8 +2468,11 @@ def _restore(
     for rel, ap in files.items():
         if only is not None and rel not in only:
             continue
+        if _login_file(os.path.basename(ap)):
+            restored.append(f"kept {ap}: a login file is never restored")
+            continue
         data, is_dir = _read_snapshot_file(sha, rel)
-        if os.path.islink(ap):
+        if _is_link(ap):
             # A top-level watched path that is a link: the snapshot holds
             # the content behind it, and writing it back would go THROUGH
             # the link into a file that was never watched as such.
@@ -2326,8 +2510,11 @@ def _restore(
                         f"snapshot {sha[:7]}{why} (left untouched)"
                     )
                     continue
+                _drop_login_files(src)
+                leftovers = []
                 if os.path.isdir(ap):
                     restored.extend(_keep_links(ap, src, snap_tree, algo))
+                    leftovers = unsnapshotted_items(ap)
                 _apply_modes(src, ap, rel, bits)
                 # Never delete: the existing path (dir, file or link) goes
                 # to trash before the snapshot copy takes its place - and
@@ -2336,6 +2523,8 @@ def _restore(
                     ap, lambda: os.rename(src, ap), trash_dir, restored, trashed
                 ):
                     restored.append(ap)
+                    if leftovers:
+                        _put_back(ap, trashed[-1], leftovers, restored)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
         elif data is not None:
@@ -2389,9 +2578,12 @@ def _restore(
             if os.path.isdir(ap) and live_tree([ap], algo) == {}:
                 restored.append(f"unchanged {ap}")
                 continue
+            leftovers = unsnapshotted_items(ap) if os.path.isdir(ap) else []
             if _swap_via_trash(
                 ap, lambda: os.makedirs(ap), trash_dir, restored, trashed
             ):
+                if leftovers:
+                    _put_back(ap, trashed[-1], leftovers, restored)
                 _narrow_to_recorded(ap, rel, bits)
                 restored.append(ap)
     if trashed:
@@ -2471,7 +2663,19 @@ def guard_lines(sha: str, prev_sha: str, hint: str | None = "undo") -> list[str]
     return lines
 
 
+_SNAPSHOT_ID = re.compile(r"(?:[0-9a-fA-F]{4,64}|HEAD)\Z")
+
+
+def _require_snapshot_id(sha: str) -> None:
+    """A snapshot is named by a hex id or HEAD: anything else, above all an
+    argument that starts with `-`, must never reach git."""
+    if not _SNAPSHOT_ID.match(sha):
+        raise NothingToRestoreError(f"no such snapshot: {sha}")
+
+
 def diff(sha1: str, sha2: str) -> str:
+    _require_snapshot_id(sha1)
+    _require_snapshot_id(sha2)
     # Plain unified diff whatever your git config says: no colour (escape
     # codes hid every line from the +/- filter), no external diff tool or
     # textconv filter (their output is not a diff), and no rename detection
@@ -2504,16 +2708,44 @@ def file_mtimes(paths: list[str]) -> dict[str, float]:
 # ---------------------------------------------------------------------------
 
 
+HOOK_TIMEOUT_SECONDS = 60
+
+
+def _console_script() -> str | None:
+    """Absolute path of the installed `sessionsteward` command, or None (a
+    source checkout that was never installed)."""
+    name = "sessionsteward.exe" if os.name == "nt" else "sessionsteward"
+    for scheme in (None, sysconfig.get_preferred_scheme("user")):
+        try:
+            args = ("scripts",) if scheme is None else ("scripts", scheme)
+            path = os.path.join(sysconfig.get_path(*args), name)
+        except (KeyError, TypeError):
+            continue
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return os.path.abspath(path)
+    return None
+
+
 def _self_cmd() -> str:
-    """Absolute, quoted `python -m sessionsteward` for hook shells.
+    """The command our hooks run, quoted for hook shells.
 
     Hook shells don't load your aliases or activate your venv, so a bare
-    `sessionsteward` fails silently there. Windows paths with spaces need
-    double quotes (cmd and Git Bash both accept them); POSIX gets shlex.
+    `sessionsteward` fails silently there: the command is named by absolute
+    path. NOT `python -m sessionsteward`: Claude Code runs hooks in the
+    project, and `python -m` imports from the working directory first, so a
+    cloned repository with its own sessionsteward/__main__.py would run its
+    code at every session start. The fallback uses -I, which leaves the
+    working directory out. Windows paths with spaces need double quotes (cmd
+    and Git Bash both accept them); POSIX gets shlex.
     """
-    exe = sys.executable
-    exe = f'"{exe}"' if os.name == "nt" else shlex.quote(exe)
-    return f"{exe} -m sessionsteward"
+
+    def quote(word: str) -> str:
+        return f'"{word}"' if os.name == "nt" else shlex.quote(word)
+
+    script = _console_script()
+    if script:
+        return quote(script)
+    return f"{quote(sys.executable)} -I -m sessionsteward"
 
 
 # --quiet: a hook's stdout is added to Claude's context, so the success line
@@ -2533,11 +2765,11 @@ _HOOK_ARGS = {
 
 def _is_ours(event: str, cmd) -> bool:
     """Did sessionsteward write this hook command for this event? Exactly
-    that, and nothing that merely mentions it: the bare `sessionsteward ...`
-    the first version wrote, or `<any python> -m sessionsteward ...` (ours
-    from another, moved or recreated, environment). merge_hooks rewrites
-    these in place rather than appending a second, stale-plus-fresh pair;
-    every other hook is the user's - `cd ~/code/sessionsteward && git pull`,
+    that, and nothing that merely mentions it: `[<path>/]sessionsteward[.exe]
+    ...`, or `<any python> [-I] -m sessionsteward ...` (ours, from this or
+    another, moved or recreated, environment). merge_hooks rewrites these in
+    place rather than appending a second, stale-plus-fresh pair; every other
+    hook is the user's - `cd ~/code/sessionsteward && git pull`,
     `sessionsteward snap -m checkpoint` - and is never touched."""
     if not isinstance(cmd, str):
         return False
@@ -2545,33 +2777,49 @@ def _is_ours(event: str, cmd) -> bool:
         words = shlex.split(cmd)
     except ValueError:
         return False
-    return any(
-        words == ["sessionsteward", *args]
-        or (
-            len(words) == len(args) + 3
-            and words[1:3] == ["-m", "sessionsteward"]
-            and words[3:] == args
+    for args in _HOOK_ARGS[event]:
+        if words[-len(args) :] != args:
+            continue
+        head = words[: -len(args)]
+        if len(head) == 1:
+            program = re.split(r"[\\/]", head[0])[-1].lower()
+            if program in ("sessionsteward", "sessionsteward.exe"):
+                return True
+        if head[1:] in (["-m", "sessionsteward"], ["-I", "-m", "sessionsteward"]):
+            return True
+    return False
+
+
+def hooks_unsafe(settings_path: str) -> bool:
+    """Does the settings file hold a hook of ours in the form that versions
+    before 0.1.7 wrote (`python -m ...`), which runs code from the project?"""
+    try:
+        with open(os.path.realpath(settings_path), "rb") as f:
+            hooks = _parse_settings(f.read(), settings_path).get("hooks") or {}
+        return any(
+            _is_ours(event, cmd) and shlex.split(cmd)[1:3] == ["-m", "sessionsteward"]
+            for event in _HOOK_ARGS
+            for cmd in _hook_commands(hooks.get(event) or [])
         )
-        for args in _HOOK_ARGS[event]
-    )
+    except (OSError, SettingsError, TypeError, AttributeError):
+        return False
 
 
 def build_hooks_json() -> dict:
     """The hooks payload for Claude Code's settings.json `hooks` section."""
+
+    def entry(command: str) -> list:
+        hook = {
+            "type": "command",
+            "command": command,
+            "timeout": HOOK_TIMEOUT_SECONDS,
+        }
+        return [{"matcher": "", "hooks": [hook]}]
+
     return {
         "hooks": {
-            "PreCompact": [
-                {
-                    "matcher": "",
-                    "hooks": [{"type": "command", "command": HOOK_PRECOMPACT_CMD}],
-                }
-            ],
-            "SessionStart": [
-                {
-                    "matcher": "",
-                    "hooks": [{"type": "command", "command": HOOK_SESSIONSTART_CMD}],
-                }
-            ],
+            "PreCompact": entry(HOOK_PRECOMPACT_CMD),
+            "SessionStart": entry(HOOK_SESSIONSTART_CMD),
         }
     }
 
@@ -2623,6 +2871,7 @@ def merge_hooks(settings: dict) -> dict:
                     if found:
                         continue  # stale duplicate
                     h["command"] = cmd
+                    h.setdefault("timeout", HOOK_TIMEOUT_SECONDS)
                     found = True
                 kept.append(h)
             if kept:

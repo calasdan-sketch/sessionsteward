@@ -164,6 +164,17 @@ def _warn_too_big(too_big: list, root: str) -> None:
     if not too_big:
         return
     limit = core_mod.max_file_bytes()
+    capped = [(p, n) for p, n in too_big if limit is None or n <= limit]
+    if capped:
+        cap = core_mod.max_snapshot_bytes() or 0
+        _warn(
+            f"{len(capped)} file(s) were not snapshotted: one snapshot holds at "
+            f"most {cap / 1048576:g} MB (first: {_short(capped[0][0], root)}); "
+            f"SESSIONSTEWARD_MAX_SNAPSHOT_MB changes the cap"
+        )
+    too_big = [item for item in too_big if item not in capped]
+    if not too_big:
+        return
     over = f"over the {limit / 1048576:g} MB limit" if limit else "too big"
     path, size = too_big[0]
     first = f"{_short(path, root)} ({size / 1048576:.1f} MB)"
@@ -184,6 +195,35 @@ def _warn_failed(failed: list, root: str) -> None:
             f"{len(path)} characters long - Windows stops at 260 unless "
             f"LongPathsEnabled is on; the other entries were snapshotted"
         )
+
+
+def _warn_left_out(left_out: dict, root: str) -> None:
+    """What a snapshot left out without being asked to. `undo` and `restore`
+    leave such items where they are; they are just not protected."""
+    outside = left_out.get("outside") or []
+    if outside:
+        _warn(
+            f"{len(outside)} link(s) leading outside the watched folders were "
+            f"not snapshotted (first: {_short(outside[0], root)}); "
+            f"`sessionsteward watch --follow-links` includes them"
+        )
+    deep = left_out.get("deep") or []
+    if deep:
+        _warn(
+            f"{len(deep)} folder(s) more than {core_mod.MAX_WALK_DEPTH} levels "
+            f"deep were not snapshotted (first: {_short(deep[0], root)})"
+        )
+
+
+def _snap_and_warn(root: str, message: str) -> str:
+    """Take a snapshot, and warn about whatever it had to leave out."""
+    failed: list = []
+    left_out: dict = {}
+    sha, too_big = core_mod.snap_report(root, message, failed, left_out)
+    _warn_too_big(too_big, root)
+    _warn_failed(failed, root)
+    _warn_left_out(left_out, root)
+    return sha
 
 
 def resolve_root(given: str | None) -> str:
@@ -258,11 +298,8 @@ def cmd_init(args) -> int:
     elif core_mod.watched_paths(args.root):
         # A first snapshot right away, so `undo` has somewhere to go the
         # moment the agent first clobbers a file.
-        failed: list = []
-        sha, too_big = core_mod.snap_report(args.root, "initial snapshot", failed)
+        sha = _snap_and_warn(args.root, "initial snapshot")
         print(f"snapshot {sha[:7]} (initial)")
-        _warn_too_big(too_big, args.root)
-        _warn_failed(failed, args.root)
         _note_unwatched_imports(args.root)
     else:
         print(
@@ -338,7 +375,12 @@ def cmd_status(args) -> int:
             "whole; `watch --add .claude/<folder>` adds a part of it"
         )
     state = core_mod.hooks_installed(_settings_path())
-    if state:
+    if state and core_mod.hooks_unsafe(_settings_path()):
+        print(
+            "hooks: UNSAFE - written by an older version, they can run code from "
+            "the project folder; run: sessionsteward install-hooks --write"
+        )
+    elif state:
         print("hooks: installed")
     elif state is None:
         print(f"hooks: cannot tell - {_settings_path()} is not readable settings JSON")
@@ -383,6 +425,8 @@ def cmd_watch_edit(args) -> int:
     cfg = core_mod.edit_watch_list(
         core_mod.load_config(), add=args.add or [], remove=args.remove or []
     )
+    if args.follow_links is not None:
+        cfg["follow_links"] = args.follow_links
     core_mod.save_config(cfg)
     print("watching: " + ", ".join(core_mod.watch_list(cfg)))
     return 0
@@ -396,14 +440,9 @@ def _guard(root: str, sha: str) -> None:
 
 
 def cmd_snap(args) -> int:
-    failed: list = []
-    sha, too_big = core_mod.snap_report(
-        args.root, args.message or "manual snapshot", failed
-    )
+    sha = _snap_and_warn(args.root, args.message or "manual snapshot")
     if not args.quiet:
         print(f"snapshot {sha[:7]}")
-    _warn_too_big(too_big, args.root)
-    _warn_failed(failed, args.root)
     _guard(args.root, sha)
     if not args.quiet:
         _note_unwatched_imports(args.root)
@@ -417,16 +456,13 @@ def cmd_gc(args) -> int:
 
 
 def cmd_precompact(args) -> int:
-    failed: list = []
-    sha, too_big = core_mod.snap_report(args.root, "pre-compaction snapshot", failed)
+    sha = _snap_and_warn(args.root, "pre-compaction snapshot")
     if not args.quiet:
         print(
             f"pre-compaction snapshot {sha[:7]} - "
             f"`sessionsteward diff {sha[:7]}` after, to see what was "
             f"dropped"
         )
-    _warn_too_big(too_big, args.root)
-    _warn_failed(failed, args.root)
     _guard(args.root, sha)
     return 0
 
@@ -669,13 +705,8 @@ def cmd_watch(args) -> int:
             try:
                 now = core_mod.file_mtimes(core_mod.watched_paths(args.root))
                 if now != mtimes:
-                    failed: list = []
-                    sha, too_big = core_mod.snap_report(
-                        args.root, "auto: files changed", failed
-                    )
+                    sha = _snap_and_warn(args.root, "auto: files changed")
                     print(f"change detected -> snapshot {sha[:7]}")
-                    _warn_too_big(too_big, args.root)
-                    _warn_failed(failed, args.root)
                     _guard(args.root, sha)
                     mtimes = now
                 last_problem = None
@@ -759,6 +790,13 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=None,
         help="Drop paths from the watch list, defaults included (then exit).",
+    )
+    wa.add_argument(
+        "--follow-links",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Let snapshots follow links that lead outside a watched folder "
+        "(off by default; then exit).",
     )
     wa.add_argument(
         "--interval",
@@ -881,19 +919,23 @@ def main(argv=None) -> int:
         "show": cmd_show,
         "uninstall-hooks": cmd_uninstall_hooks,
     }
-    if args.cmd == "watch" and (args.add or args.remove):
+    editing = args.cmd == "watch" and bool(
+        args.add or args.remove or args.follow_links is not None
+    )
+    if editing:
         cmds["watch"] = cmd_watch_edit
     # Commands that write take the lock for their whole run, so e.g. `undo`
     # cannot interleave with a hook's snap. `watch` (the daemon) locks only
     # around each snapshot it takes; read-only commands never wait.
-    writes = args.cmd in ("init", "snap", "precompact", "undo", "restore") or (
-        args.cmd == "watch" and (args.add or args.remove)
-    )
+    writes = editing or args.cmd in ("init", "snap", "precompact", "undo", "restore")
+    # Claude Code reads exit code 2 of a PreCompact hook as "do not compact":
+    # a snapshot that failed must never stop the session.
+    refused = 1 if args.cmd == "precompact" or getattr(args, "quiet", False) else 2
     try:
         if args.cmd == "watch":
             args.interval = _poll_interval(args.interval)
         if args.cmd in ("init", "snap", "precompact", "undo", "restore") or (
-            args.cmd == "watch" and not (args.add or args.remove)
+            args.cmd == "watch" and not editing
         ):
             _warn_unwatchable(args.root)  # not for the edit that fixes it
         with core_mod.locked() if writes else contextlib.nullcontext():
@@ -912,7 +954,7 @@ def main(argv=None) -> int:
         # git missing, a stale .git/index.lock, a corrupt config or
         # manifest: one line on stderr, exit 2 — never a traceback (as a
         # SessionStart hook that would be pasted into the agent's context).
-        return _fail(e, 2)
+        return _fail(e, refused)
     except subprocess.SubprocessError as e:
         return _fail(e, 1)
     except Exception as e:  # noqa: BLE001 - input nobody foresaw, or a bug

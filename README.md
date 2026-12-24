@@ -200,11 +200,11 @@ it, and a restore keeps a link that is in place but never recreates one that
 is gone); not special files (a named pipe, socket or device is skipped,
 never read - reading a pipe would block for ever - and a restore never
 writes onto one: `skipped ... is not a regular file`); not the ignored names
-or oversized files listed below (so a skill you cloned into `.claude/skills/`
-loses its `.git` when `.claude` is restored). A restore
-replaces a watched directory as a whole, so whatever a snapshot cannot hold
-is *not* carried over - it stays in the trash copy the restore names
-(`moved .claude -> ~/.sessionsteward/trash/...`). A change that only toggles
+or oversized files listed below; not what a link that leads outside the
+watched folder points at. A restore replaces a watched directory as a whole and
+then puts back whatever a snapshot cannot hold (`kept ...: not part of any
+snapshot`), so a skill you cloned into `.claude/skills/` keeps its `.git`. A
+change that only toggles
 a file's executable bit or narrows its permissions is recorded by `snap`, but
 `undo` does not revert it.
 `log`/`diff`/`undo`/`restore` are scoped to the current project (`--root`; without it
@@ -345,10 +345,19 @@ too: `init`, `snap`, `precompact` and the `watch` daemon say so in one
 changes the limit (`0` lifts it, and so does a number too big to count, such
 as `1e305`). A file you name yourself with `watch --add` is never left out
 for its size, even where it lies inside a watched folder, and is never
-reported as left out; naming the folder does not name the files in it. None
-of the things left out comes back with a restore of the directory they sit
-in: when a restore replaces that directory, the old one - with them in it -
-goes to the trash (`moved .claude -> ...`).
+reported as left out; naming the folder does not name the files in it. One
+snapshot copies at most 500 MB out of watched folders
+(`SESSIONSTEWARD_MAX_SNAPSHOT_MB`, `0` = no cap) and goes at most 64 folders
+deep; what does not fit is named in a `warning:` line. A restore leaves the
+things left out where they are.
+
+**Links.** A link (on Windows also a junction) inside a watched folder is
+followed only while it stays inside that folder, and never in a loop. One that
+leads outside (`.claude/out -> ~/.ssh`) is not copied, and a `warning:` line
+says so. If your commands or skills are linked in from elsewhere, for example
+by a dotfiles manager, include them with `sessionsteward watch --follow-links`
+(`--no-follow-links` turns it off again). A watched entry that is itself a
+link, such as a linked `CLAUDE.md`, is always followed.
 
 **Who can read the store.** `~/.sessionsteward` (the snapshots repo, the
 trash, the config and the lock) is created readable by you alone (mode 0700),
@@ -397,14 +406,19 @@ work, and `install-hooks --write` rewrites them). Recognised as its own:
 `precompact` and `snap -m "session start"`. Point the steward at the same files your agent's memory hook
 writes (`watch --add`) and those get the same protection.
 
-The hooks call the Python that ran `install-hooks` by absolute path
-(`"/path/to/python" -m sessionsteward ...`), because hook shells don't load
-your aliases or activate your venv — re-run `install-hooks --write` if you
-move or recreate that environment: the hooks sessionsteward wrote itself
-(`sessionsteward precompact` and `sessionsteward snap -m "session start"` as
-the first version wrote them, or the same commands run as
-`<python> -m sessionsteward ...` by any interpreter) are rewritten in place,
-never duplicated. Every other hook is yours and is left alone, even one that
+**Upgrading from 0.1.6 or older: run `sessionsteward install-hooks --write`
+once.** Those versions wrote hooks as `python -m sessionsteward ...`, which
+looks for code in the project folder first, so a project you downloaded could
+run its own code at session start. `sessionsteward status` says `UNSAFE` while
+such a hook is installed.
+
+The hooks call the installed `sessionsteward` command by absolute path (or,
+from a source checkout, `python -I -m sessionsteward`), because hook shells
+don't load your aliases or activate your venv — re-run `install-hooks --write`
+if you move or recreate that environment: the hooks sessionsteward wrote
+itself, in this form or an older one, are rewritten in place, never
+duplicated. A hook that fails exits 1, never 2, which Claude Code would read as
+"do not compact". Every other hook is yours and is left alone, even one that
 mentions sessionsteward (`cd ~/code/sessionsteward && git pull`,
 `sessionsteward snap -m checkpoint`); `--write` adds the two hooks beside
 it. It merges into the existing settings file without clobbering your other

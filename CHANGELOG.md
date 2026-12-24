@@ -10,6 +10,7 @@
 - With the home directory as the project, `.claude` is Claude Code's own folder
   (transcripts, plugins, caches) and is no longer copied whole. Its `CLAUDE.md`
   and memory folder still are; `watch --add .claude/rules` adds a part of it.
+- The source package now holds the test helpers, so its tests run.
 - `status` says when the last save failed or did not finish, and no longer
   advises `init` when the store exists but this project has no snapshot yet.
 
